@@ -85,6 +85,12 @@ namespace api_backend.Controllers
                 .Select(g => new { BranchId = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.BranchId, x => x.Count);
 
+            // Count null-BranchId trips for the Head Office branch
+            // These are HQ-originated trips that weren't assigned to a specific branch
+            var nullBranchTripCount = await _context.Trips
+                .Where(t => !t.BranchId.HasValue && t.Status != "Completed" && t.Status != "Cancelled")
+                .CountAsync();
+
             var userCounts = await _context.Users
                 .Where(u => u.BranchId.HasValue && branchIds.Contains(u.BranchId.Value))
                 .GroupBy(u => u.BranchId!.Value)
@@ -103,7 +109,9 @@ namespace api_backend.Controllers
                 IsHeadOffice = b.IsHeadOffice,
                 Status = b.Status ?? "Active",
                 CreatedAt = b.CreatedAt,
-                ActiveTripsCount = tripCounts.ContainsKey(b.Id) ? tripCounts[b.Id] : 0,
+                // HO branch includes trips with null BranchId (legacy/unassigned HQ trips)
+                ActiveTripsCount = (tripCounts.ContainsKey(b.Id) ? tripCounts[b.Id] : 0) +
+                                   (b.IsHeadOffice || (b.Code != null && b.Code.ToUpper() == "HO") ? nullBranchTripCount : 0),
                 TeamMembersCount = userCounts.ContainsKey(b.Id) ? userCounts[b.Id] : 0
             }).OrderByDescending(b => b.IsHeadOffice).ThenBy(b => b.Name).ToList();
 

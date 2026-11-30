@@ -448,13 +448,20 @@ namespace api_backend.Services
             bool isHeadOfficeFilter = false;
             if (branchId.HasValue && branchId.Value > 0)
             {
+                // Check both the IsHeadOffice flag AND branch code "HO" for robustness
+                // (handles cases where IsHeadOffice flag may not be set but branch is clearly the HO)
                 isHeadOfficeFilter = await _context.Branches
                     .IgnoreQueryFilters()
-                    .AnyAsync(b => b.Id == branchId.Value && b.IsHeadOffice);
+                    .AnyAsync(b => b.Id == branchId.Value &&
+                        (b.IsHeadOffice || (b.Code != null && b.Code.ToUpper() == "HO")));
 
                 if (isHeadOfficeFilter)
                 {
-                    // Head Office includes HO-assigned trips AND legacy/unassigned HQ trips (BranchId IS NULL)
+                    // Head Office includes:
+                    // 1. Trips explicitly assigned to the HO branch
+                    // 2. Trips from indents assigned to the HO branch
+                    // 3. Legacy/unassigned trips where both Trip.BranchId AND Indent.BranchId are NULL
+                    //    (these are HQ-originated trips created before branch assignment was mandatory)
                     locQuery = locQuery.Where(c => c.Trip != null &&
                         (c.Trip.BranchId == branchId.Value
                          || (c.Trip.Indent != null && c.Trip.Indent.BranchId == branchId.Value)

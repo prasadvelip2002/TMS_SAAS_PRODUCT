@@ -196,6 +196,21 @@ export default function GlobalMapDashboard() {
     return found?.name || `Branch #${selectedBranchId}`;
   }, [isSuperAdmin, currentUser, selectedBranchId, branches]);
 
+  // Compute live vehicle counts per branch from loaded fleet (for dropdown label)
+  const fleetCountByBranch = useMemo(() => {
+    const counts: Record<string, number> = { ALL: fleet.length };
+    for (const v of fleet) {
+      if (v.branchId != null) {
+        const key = String(v.branchId);
+        counts[key] = (counts[key] || 0) + 1;
+      } else {
+        // Vehicle with null branchId belongs to HO
+        counts['NULL'] = (counts['NULL'] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [fleet]);
+
   // Load user session from localStorage and initialize branch access
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -806,11 +821,18 @@ export default function GlobalMapDashboard() {
                       className="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer w-full truncate"
                     >
                       <option value="ALL" className="bg-slate-900 text-white">All Branches (Global Fleet • {fleet.length})</option>
-                      {branches.map(b => (
-                        <option key={b.id} value={b.id} className="bg-slate-900 text-white">
-                          {b.name} ({b.code || `BR-${b.id}`})
-                        </option>
-                      ))}
+                      {branches.map(b => {
+                        const isHO = b.isHeadOffice || (b.code && b.code.toUpperCase() === 'HO');
+                        // HO branch includes null-branchId vehicles, so count both
+                        const count = isHO
+                          ? (fleetCountByBranch[String(b.id)] || 0) + (fleetCountByBranch['NULL'] || 0)
+                          : (fleetCountByBranch[String(b.id)] || 0);
+                        return (
+                          <option key={b.id} value={b.id} className="bg-slate-900 text-white">
+                            {isHO ? '🏢 ' : ''}{b.name} ({b.code || `BR-${b.id}`}) • {count}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>
