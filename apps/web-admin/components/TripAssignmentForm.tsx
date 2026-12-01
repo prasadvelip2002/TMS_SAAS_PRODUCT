@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { assignTrip, getVendors, getVehicles, getDrivers } from "@/lib/api";
+import { assignTrip, getVendors, getVehicles, getDrivers, notifyTripDriverWhatsApp } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { formatTime12H } from "@/lib/utils";
 import { MessageSquare, CheckCircle2, Send, ExternalLink, ShieldCheck, AlertCircle } from "lucide-react";
@@ -22,6 +22,8 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [sendingDirectWa, setSendingDirectWa] = useState(false);
+  const [directWaStatus, setDirectWaStatus] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     vendorId: "",
@@ -146,17 +148,30 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
             </a>
 
             {assignedTripSuccess.driverPhone && (
-              <a
-                // Previous TransitFlow link:
-                // href={assignedTripSuccess.shareUrl || `https://wa.me/${assignedTripSuccess.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *TransitFlow · Trip Assignment*\n\nHello *${assignedTripSuccess.driverName}*,\nTrip #${assignedTripSuccess.tripId} has been assigned to you (${assignedTripSuccess.vehicleNumber}).\n\n📍 Tap this link to turn ON your GPS and start the trip:\n👉 ${assignedTripSuccess.trackingUrl}`)}`}
-                href={assignedTripSuccess.shareUrl || `https://wa.me/${assignedTripSuccess.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *LogiPulse · Trip Assignment*\n\nHello *${assignedTripSuccess.driverName}*,\nTrip #${assignedTripSuccess.tripId} has been assigned to you (${assignedTripSuccess.vehicleNumber}).\n\n📍 Tap this link to turn ON your GPS and start the trip:\n👉 ${assignedTripSuccess.trackingUrl}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow transition"
+              <button
+                type="button"
+                disabled={sendingDirectWa}
+                onClick={async () => {
+                  setSendingDirectWa(true);
+                  setDirectWaStatus(null);
+                  try {
+                    const waRes: any = await notifyTripDriverWhatsApp(assignedTripSuccess.tripId);
+                    setDirectWaStatus(
+                      waRes?.success
+                        ? `✅ Dispatched via Business API (${waRes?.status || "Delivered"})`
+                        : waRes?.errorMessage || "Dispatch failed"
+                    );
+                  } catch (err: any) {
+                    setDirectWaStatus(err?.message || "Failed to send WhatsApp API dispatch");
+                  } finally {
+                    setSendingDirectWa(false);
+                  }
+                }}
+                className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow transition disabled:opacity-60"
               >
                 <MessageSquare className="w-4 h-4 fill-current" />
-                <span>Open WhatsApp Chat Directly</span>
-              </a>
+                <span>{sendingDirectWa ? "Sending via API..." : directWaStatus || "Send WhatsApp Dispatch Now"}</span>
+              </button>
             )}
 
             <button

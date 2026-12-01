@@ -983,7 +983,8 @@ namespace api_backend.Services
                 CurrentLat = currentLoc?.Latitude ?? srcCoords.Lat,
                 CurrentLng = currentLoc?.Longitude ?? srcCoords.Lng,
                 Speed = currentLoc?.Speed ?? 0.0,
-                Eta = eta
+                Eta = eta,
+                PodMagicLinkToken = trip.PODMagicLinkToken
             };
         }
 

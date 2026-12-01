@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchApi, assignTrip } from "@/lib/api";
-import { ProtoTable, Td, ProtoButton } from "@/components/PrototypeUI";
+import { useEffect, useState, useMemo, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { fetchApi, assignTrip, notifyTripDriverWhatsApp } from "@/lib/api";
+import { ProtoTable, Td } from "@/components/PrototypeUI";
 import { 
   Search, 
   Grid, 
@@ -19,11 +20,24 @@ import {
   ExternalLink,
   Navigation,
   CheckCircle2,
-  Share2
+  Share2,
+  Truck,
+  TrendingUp,
+  AlertTriangle,
+  Building2,
+  Users,
+  ShieldAlert,
+  Percent,
+  DollarSign
 } from "lucide-react";
 import { formatTime12H } from "@/lib/utils";
+import Link from "next/link";
+import { toast } from "sonner";
 
-export default function AssignmentPage() {
+function AssignmentContent() {
+  const searchParams = useSearchParams();
+  const queryIndentId = searchParams.get("indentId");
+
   const [indents, setIndents] = useState<any[]>([]);
   const [vendors, setVendors] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
@@ -36,31 +50,19 @@ export default function AssignmentPage() {
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
+  // Fleet Allocation Mode: 'OWN' vs 'VENDOR'
+  const [fleetMode, setFleetMode] = useState<'OWN' | 'VENDOR'>('OWN');
+
   // Modal shown after successful assignment with Driver GPS Tracking link
   const [assignedTripResult, setAssignedTripResult] = useState<any | null>(null);
   const [copiedModalLink, setCopiedModalLink] = useState(false);
+  const [sendingWaDispatch, setSendingWaDispatch] = useState(false);
+  const [waDispatchResult, setWaDispatchResult] = useState<string | null>(null);
 
   // Proximity sorting state for pickup location
   const [vehicleProximityMap, setVehicleProximityMap] = useState<Map<number, { distKm?: number; isNearby?: boolean }>>(new Map());
   const [isCalculatingProximity, setIsCalculatingProximity] = useState(false);
   const [pickupLocationName, setPickupLocationName] = useState<string>("");
-
-  const filteredIndents = indents.filter((item) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      item.id?.toString().toLowerCase().includes(q) ||
-      `ind-${1000 + item.indentId}`.toLowerCase().includes(q) ||
-      (item.tripId ? `trp-${1000 + item.tripId}`.toLowerCase().includes(q) : false) ||
-      item.customer?.name?.toLowerCase().includes(q) ||
-      item.source?.toLowerCase().includes(q) ||
-      item.destination?.toLowerCase().includes(q) ||
-      item.warehouseLocation?.toLowerCase().includes(q) ||
-      item.vehicleType?.toLowerCase().includes(q) ||
-      item.material?.toLowerCase().includes(q) ||
-      item.status?.toLowerCase().includes(q)
-    );
-  });
 
   const [formData, setFormData] = useState({
     vendorId: "",
@@ -70,10 +72,30 @@ export default function AssignmentPage() {
     ratePerTon: "0",
     fixedRate: "0",
     advanceAmount: "0",
+    advancePercent: 90,
     supplierPaymentTo: "Vendor",
     startingKM: "",
     tripStartDate: new Date().toISOString().split('T')[0],
   });
+
+  const filteredIndents = useMemo(() => {
+    return indents.filter((item) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        item.id?.toString().toLowerCase().includes(q) ||
+        `ind-${1000 + item.indentId}`.toLowerCase().includes(q) ||
+        (item.tripId ? `trp-${1000 + item.tripId}`.toLowerCase().includes(q) : false) ||
+        item.customer?.name?.toLowerCase().includes(q) ||
+        item.source?.toLowerCase().includes(q) ||
+        item.destination?.toLowerCase().includes(q) ||
+        item.warehouseLocation?.toLowerCase().includes(q) ||
+        item.vehicleType?.toLowerCase().includes(q) ||
+        item.material?.toLowerCase().includes(q) ||
+        item.status?.toLowerCase().includes(q)
+      );
+    });
+  }, [indents, searchQuery]);
 
   const loadData = async () => {
     setLoading(true);
@@ -98,10 +120,7 @@ export default function AssignmentPage() {
         const indentTrips = (tripsData || []).filter((t: any) => t.indentId === indent.id);
         const leg1Trip = indentTrips.find((t: any) => t.legType === "InboundLeg1" || (!t.legType && !t.parentTripId) || t.legType === "Direct" || t.legType === "EntireRoute");
 
-        // Needs assignment if:
-        // - Indent is New/Pending and no trip assigned yet, OR
-        // - Leg 1 / EntireRoute trip exists but doesn't have vehicle or driver assigned
-        if (!leg1Trip && (indent.status === "New" || indent.status === "Pending")) {
+        if (!leg1Trip && (indent.status === "New" || indent.status === "Pending" || indent.status === "Unassigned")) {
           items.push({
             id: `ind-${indent.id}-leg1`,
             indentId: indent.id,
@@ -109,6 +128,7 @@ export default function AssignmentPage() {
             legType: indent.warehouseLocation ? "InboundLeg1" : "Direct",
             serviceScope: null,
             customer: indent.customer,
+            customerRate: indent.customerRate || 0,
             source: indent.source,
             destination: indent.destination,
             finalDestination: indent.destination,
@@ -130,6 +150,7 @@ export default function AssignmentPage() {
             legType: leg1Trip.legType || (indent.warehouseLocation ? (leg1Trip.serviceScope === "SourceToHub" ? "InboundLeg1" : "EntireRoute") : "Direct"),
             serviceScope: leg1Trip.serviceScope,
             customer: indent.customer,
+            customerRate: leg1Trip.customerRate || indent.customerRate || 0,
             source: indent.source,
             destination: indent.destination,
             finalDestination: indent.destination,
@@ -157,6 +178,7 @@ export default function AssignmentPage() {
             legType: "OutboundLeg2",
             serviceScope: trip.serviceScope,
             customer: indent?.customer,
+            customerRate: trip.customerRate || indent?.customerRate || 0,
             source: indent?.source || trip.source,
             destination: indent?.destination || trip.destination,
             finalDestination: indent?.destination || trip.destination,
@@ -177,8 +199,17 @@ export default function AssignmentPage() {
       setVendors(venData || []);
       setVehicles(vehData || []);
       setDrivers(drvData || []);
+
+      // Auto-open panel if indentId was passed in query params
+      if (queryIndentId) {
+        const found = items.find(it => it.indentId === parseInt(queryIndentId) || it.tripId === parseInt(queryIndentId));
+        if (found) {
+          openAssignPanel(found);
+        }
+      }
     } catch (error) {
       console.error(error);
+      toast.error("Failed to load assignment pool data");
     } finally {
       setLoading(false);
     }
@@ -186,7 +217,7 @@ export default function AssignmentPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [queryIndentId]);
 
   const openAssignPanel = (item: any) => {
     setSelectedIndent(item);
@@ -215,25 +246,27 @@ export default function AssignmentPage() {
       setVehicleProximityMap(new Map());
     }
 
-    // If the item already has a partial trip, pre-fill the form
     if (item.trip) {
-        const baseRate = item.trip.fixedRate || item.trip.supplierRate || item.trip.freightCharges || 0;
-        const calculatedAdvance = baseRate * 0.9;
-        
-        setFormData({
-          vendorId: item.trip.vendorId?.toString() || "",
-          vehicleId: item.trip.vehicleId?.toString() || "",
-          driverId: item.trip.driverId?.toString() || "",
-          bookingType: (item.trip.bookingType === "Contract" ? "Fixed" : item.trip.bookingType) || "Fixed",
-          ratePerTon: item.trip.ratePerTon?.toString() || "0",
-          fixedRate: baseRate.toString(),
-          advanceAmount: item.trip.advanceAmount > 0 ? item.trip.advanceAmount.toString() : calculatedAdvance.toString(),
-          supplierPaymentTo: item.trip.supplierPaymentTo || "Vendor",
-          startingKM: item.trip.startingKM?.toString() || "",
-          tripStartDate: item.trip.tripStartDate ? new Date(item.trip.tripStartDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-        });
+      const isVendorTrip = !!item.trip.vendorId;
+      setFleetMode(isVendorTrip ? 'VENDOR' : 'OWN');
+      const baseRate = item.trip.fixedRate || item.trip.supplierRate || item.trip.freightCharges || 0;
+      const calcAdvance = baseRate * 0.9;
+      
+      setFormData({
+        vendorId: item.trip.vendorId?.toString() || "",
+        vehicleId: item.trip.vehicleId?.toString() || "",
+        driverId: item.trip.driverId?.toString() || "",
+        bookingType: (item.trip.bookingType === "Contract" ? "Fixed" : item.trip.bookingType) || "Fixed",
+        ratePerTon: item.trip.ratePerTon?.toString() || "0",
+        fixedRate: baseRate.toString(),
+        advanceAmount: item.trip.advanceAmount > 0 ? item.trip.advanceAmount.toString() : calcAdvance.toString(),
+        advancePercent: 90,
+        supplierPaymentTo: item.trip.supplierPaymentTo || (isVendorTrip ? "Vendor" : "Driver"),
+        startingKM: item.trip.startingKM?.toString() || "",
+        tripStartDate: item.trip.tripStartDate ? new Date(item.trip.tripStartDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+      });
     } else {
-      // Reset form for fresh assignment
+      setFleetMode('OWN');
       setFormData({
         vendorId: "",
         vehicleId: "",
@@ -242,7 +275,8 @@ export default function AssignmentPage() {
         ratePerTon: "0",
         fixedRate: "0",
         advanceAmount: "0",
-        supplierPaymentTo: "Vendor",
+        advancePercent: 90,
+        supplierPaymentTo: "Driver",
         startingKM: "",
         tripStartDate: new Date().toISOString().split('T')[0],
       });
@@ -251,701 +285,759 @@ export default function AssignmentPage() {
     setIsSidePanelOpen(true);
   };
 
+  // Filter vehicles by fleet mode
+  const availableVehicles = useMemo(() => {
+    if (fleetMode === 'OWN') {
+      return vehicles.filter(v => !v.vendorId);
+    }
+    if (formData.vendorId) {
+      return vehicles.filter(v => v.vendorId?.toString() === formData.vendorId);
+    }
+    return vehicles.filter(v => !!v.vendorId);
+  }, [vehicles, fleetMode, formData.vendorId]);
+
+  // Filter drivers by fleet mode
+  const availableDrivers = useMemo(() => {
+    if (fleetMode === 'OWN') {
+      return drivers.filter(d => !d.vendorId);
+    }
+    if (formData.vendorId) {
+      return drivers.filter(d => d.vendorId?.toString() === formData.vendorId);
+    }
+    return drivers.filter(d => !!d.vendorId);
+  }, [drivers, fleetMode, formData.vendorId]);
+
+  // When vehicle changes, auto-select associated driver
+  const handleVehicleChange = (vId: string) => {
+    const selectedVeh = vehicles.find(v => v.id.toString() === vId);
+    let linkedDriverId = formData.driverId;
+
+    if (selectedVeh) {
+      // Find matching driver by license, owner, or vehicle reference
+      const matchedDriver = drivers.find(d => 
+        (d.vehicleId && d.vehicleId.toString() === vId) || 
+        (selectedVeh.ownerName && d.name.toLowerCase().includes(selectedVeh.ownerName.toLowerCase()))
+      );
+      if (matchedDriver) {
+        linkedDriverId = matchedDriver.id.toString();
+      }
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      vehicleId: vId,
+      driverId: linkedDriverId
+    }));
+  };
+
+  // Advance percentage shortcuts
+  const applyAdvancePercent = (pct: number) => {
+    const rate = fleetMode === 'OWN' ? 0 : (formData.bookingType === "PerTon" ? (parseFloat(formData.ratePerTon) || 0) * (selectedIndent?.weight || 0) : parseFloat(formData.fixedRate) || 0);
+    const calculated = Math.round(rate * (pct / 100));
+    setFormData(prev => ({
+      ...prev,
+      advancePercent: pct,
+      advanceAmount: calculated.toString()
+    }));
+  };
+
+  // Live Commercial Margin Calculation
+  const commercialMargin = useMemo(() => {
+    const customerRevenue = Number(selectedIndent?.customerRate || selectedIndent?.indent?.customerRate || 0);
+    const supplierCost = fleetMode === 'OWN' 
+      ? 0 
+      : (formData.bookingType === "PerTon" 
+          ? (parseFloat(formData.ratePerTon) || 0) * (selectedIndent?.weight || 0)
+          : parseFloat(formData.fixedRate) || 0);
+    
+    const profit = Math.max(0, customerRevenue - supplierCost);
+    const marginPct = customerRevenue > 0 ? ((profit / customerRevenue) * 100).toFixed(1) : "0.0";
+    const isLossMaking = customerRevenue > 0 && supplierCost > customerRevenue;
+
+    return {
+      customerRevenue,
+      supplierCost,
+      profit,
+      marginPct,
+      isLossMaking
+    };
+  }, [selectedIndent, formData.bookingType, formData.fixedRate, formData.ratePerTon, fleetMode]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedIndent) return;
-    
+    if (!formData.vehicleId || !formData.driverId) {
+      toast.error("Please select both a Vehicle and a Driver.");
+      return;
+    }
+
     setIsSubmitting(true);
-    
-    // Auto-fill vendor if it's already assigned on the trip, or null if Own Fleet
-    const existingVendorId = selectedIndent.trip?.vendorId || (formData.vendorId ? parseInt(formData.vendorId) : null);
-    
     try {
-      const res: any = await assignTrip({
-        tripId: selectedIndent.tripId,
+      const payload: any = {
         indentId: selectedIndent.indentId,
-        vendorId: existingVendorId,
+        legType: selectedIndent.legType,
+        serviceScope: selectedIndent.serviceScope,
         vehicleId: parseInt(formData.vehicleId),
         driverId: parseInt(formData.driverId),
+        vendorId: fleetMode === 'OWN' ? null : (formData.vendorId ? parseInt(formData.vendorId) : null),
         bookingType: formData.bookingType,
-        ratePerTon: parseFloat(formData.ratePerTon || "0"),
-        fixedRate: parseFloat(formData.fixedRate || "0"),
+        ratePerTon: fleetMode === 'OWN' ? 0 : parseFloat(formData.ratePerTon || "0"),
+        fixedRate: fleetMode === 'OWN' ? 0 : parseFloat(formData.fixedRate || "0"),
         advanceAmount: parseFloat(formData.advanceAmount || "0"),
-        supplierPaymentTo: formData.supplierPaymentTo,
+        supplierPaymentTo: fleetMode === 'OWN' ? "Driver" : formData.supplierPaymentTo,
         startingKM: formData.startingKM ? parseFloat(formData.startingKM) : null,
-        tripStartDate: new Date(formData.tripStartDate).toISOString(),
-      });
+        tripStartDate: formData.tripStartDate ? new Date(formData.tripStartDate).toISOString() : new Date().toISOString()
+      };
 
-      const assignedVehicle = vehicles.find(v => v.id === parseInt(formData.vehicleId));
-      const assignedDriver = drivers.find(d => d.id === parseInt(formData.driverId));
+      if (selectedIndent.tripId) {
+        payload.tripId = selectedIndent.tripId;
+      }
+
+      const res = await assignTrip(payload);
+      toast.success(`Trip dispatched successfully!`);
+
+      // Find driver and vehicle details for the post-assignment modal
+      const assignedVeh = vehicles.find(v => v.id.toString() === formData.vehicleId);
+      const assignedDrv = drivers.find(d => d.id.toString() === formData.driverId);
 
       setAssignedTripResult({
-        tripId: res?.id || selectedIndent.tripId,
-        vehicle: assignedVehicle,
-        driver: assignedDriver,
-        indent: selectedIndent
+        tripId: res?.id || selectedIndent.tripId || 1001,
+        vehicle: assignedVeh,
+        driver: assignedDrv,
+        indent: selectedIndent.indent || selectedIndent
       });
 
       setIsSidePanelOpen(false);
       loadData();
-    } catch (error) {
-      console.error(error);
-      alert("Failed to assign trip");
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err?.message || "Failed to assign trip");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const filteredVehicles = vehicles
-    .filter(v => {
-      if (!formData.vendorId) {
-        return !v.vendorId;
-      }
-      return v.vendorId === parseInt(formData.vendorId);
-    })
-    .sort((a, b) => {
-      const proxA = vehicleProximityMap.get(a.id);
-      const proxB = vehicleProximityMap.get(b.id);
-      const distA = proxA?.distKm ?? 99999;
-      const distB = proxB?.distKm ?? 99999;
-      return distA - distB;
-    });
-
-  const filteredDrivers = drivers.filter(d => {
-    if (!formData.vendorId) {
-      return !d.vendorId;
-    }
-    return d.vendorId === parseInt(formData.vendorId);
-  });
-
   return (
-    <div className="relative min-h-full flex flex-col space-y-4">
-      {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-2 shrink-0">
+    <div className="max-w-[1600px] mx-auto pb-12 space-y-6 animate-in fade-in duration-200">
+      
+      {/* 1. HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
         <div>
-          <h1 className="font-disp font-bold text-2xl sm:text-[28px] text-slate-900 tracking-tight leading-tight">Trip Assignment</h1>
-          <p className="text-xs sm:text-[14px] text-slate-500 mt-1 font-medium">Assign vehicles and drivers to pending indents</p>
+          <div className="flex items-center gap-2 mb-1">
+            <Truck className="w-5 h-5 text-blue-600" />
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Fleet Assignment & Dispatch</h1>
+          </div>
+          <p className="text-xs sm:text-sm font-medium text-slate-500">
+            Allocate own company assets or market vendors, verify proximity to loading point, and dispatch drivers.
+          </p>
         </div>
-        
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          <div className="relative flex items-center flex-1 sm:flex-initial">
-            <Search className="w-[16px] h-[16px] text-slate-400 absolute left-[14px] top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input 
-              type="text" 
-              placeholder="Search indents by ID, customer, route, vehicle..." 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full sm:w-[240px] md:w-[280px] h-[40px] sm:h-[42px] bg-white border border-slate-200 rounded-[12px] pl-[40px] pr-[34px] text-xs sm:text-[14px] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all shadow-sm"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
-                title="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          
-          <div className="flex bg-white border border-slate-200 rounded-[12px] p-1 shadow-sm shrink-0">
-            <button onClick={() => setViewMode('list')} className={`p-1.5 rounded-[8px] transition-colors ${viewMode === 'list' ? 'bg-slate-100 text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-800'}`}><List className="w-4 h-4" /></button>
-            <button onClick={() => setViewMode('grid')} className={`p-1.5 rounded-[8px] transition-colors ${viewMode === 'grid' ? 'bg-slate-100 text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-800'}`}><Grid className="w-4 h-4" /></button>
-          </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/trips/indents"
+            className="text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-xl transition-all"
+          >
+            ← View Indents
+          </Link>
+          <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-2 rounded-xl">
+            {indents.length} Ready for Fleet
+          </span>
         </div>
       </div>
 
-      {viewMode === 'list' ? (
-        <div className="bg-white border border-slate-200 rounded-[16px] overflow-hidden shadow-sm flex-1 flex flex-col">
-          <div className="overflow-auto flex-1">
-            <ProtoTable headers={["INDENT ID", "CUSTOMER", "ROUTE", "REQ. TYPE", "STATUS", "ACTION"]}>
-              {loading ? (
-                <tr>
-                  <Td colSpan={6} className="text-center py-16">
-                    <div className="flex flex-col items-center justify-center text-slate-400">
-                      <Handshake className="w-12 h-12 mb-3 text-slate-300 animate-pulse" />
-                      <span className="text-[14px] font-medium">Loading Indents...</span>
-                    </div>
-                  </Td>
-                </tr>
-              ) : filteredIndents.length === 0 ? (
-                <tr>
-                  <Td colSpan={6} className="text-center py-20">
-                    <div className="flex flex-col items-center justify-center">
-                      <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-4 border border-slate-100">
-                        <Box className="w-8 h-8 text-slate-300" />
-                      </div>
-                      <h3 className="text-[16px] font-bold text-slate-800 mb-1">
-                        {searchQuery ? "No matching indents found" : "No Pending Indents"}
-                      </h3>
-                      <p className="text-[14px] text-slate-500 max-w-sm mx-auto mb-4">
-                        {searchQuery 
-                          ? `No indents matched "${searchQuery}".` 
-                          : "All indents have been assigned or there are no active indents requiring assignments right now."}
-                      </p>
-                      {searchQuery && (
-                        <button
-                          onClick={() => setSearchQuery("")}
-                          className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-4 py-2 rounded-xl transition-all"
-                        >
-                          Clear Filter
-                        </button>
-                      )}
-                    </div>
-                  </Td>
-                </tr>
-              ) : (
-                filteredIndents.map((item) => (
-                  <tr 
-                    key={item.id} 
-                    className="hover:bg-slate-50/80 transition-colors border-b border-slate-100 last:border-0" 
-                  >
-                    <Td className="font-mono text-[13px] font-semibold text-slate-600">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span>{item.tripId ? `TRP-${1000 + item.tripId}` : `IND-${1000 + item.indentId}`}</span>
-                        {item.warehouseLocation && (
-                          <>
-                            {(item.legType === "InboundLeg1" || item.serviceScope === "SourceToHub") && (
-                              <span className="px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded text-[9px] font-bold uppercase">Leg 1</span>
-                            )}
-                            {item.legType === "OutboundLeg2" && (
-                              <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 rounded text-[9px] font-bold uppercase">Leg 2</span>
-                            )}
-                            {item.legType !== "InboundLeg1" && item.legType !== "OutboundLeg2" && item.serviceScope !== "SourceToHub" && (
-                              <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[9px] font-bold uppercase">Full Route</span>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </Td>
-                    <Td className="font-semibold text-slate-800">{item.customer?.name || "Unknown"}</Td>
-                    <Td>
-                      <div className="flex flex-col gap-1">
-                        {/* All locations: Source -> Hub (Hub) -> Destination matching Screenshot 3 */}
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[13px] font-medium text-slate-700">{item.source}</span>
-                          {item.warehouseLocation ? (
-                            <>
-                              <span className="text-slate-300">→</span>
-                              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                                {item.warehouseLocation} (Hub)
-                              </span>
-                              <span className="text-slate-300">→</span>
-                            </>
-                          ) : (
-                            <span className="text-slate-300">→</span>
-                          )}
-                          <span className="text-[13px] font-medium text-slate-700">{item.destination}</span>
-                        </div>
-
-                        {/* Leg assignment scope badge */}
-                        {item.warehouseLocation && (
-                          <div>
-                            {item.legType === "InboundLeg1" || item.serviceScope === "SourceToHub" ? (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                                📍 Leg 1: {item.source} → {item.warehouseLocation} (Hub)
-                              </span>
-                            ) : item.legType === "OutboundLeg2" ? (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                                📍 Leg 2: {item.warehouseLocation} (Hub) → {item.destination}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                🛣️ Entire Route: {item.source} → {item.destination}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {item.loadingDate && (
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            Schedule: {new Date(item.loadingDate).toLocaleDateString()} {item.loadingTime ? `@ ${formatTime12H(item.loadingTime)}` : ''}
-                          </div>
-                        )}
-                      </div>
-                    </Td>
-                    <Td>
-                      <div className="text-[13px] font-medium text-slate-800">{item.vehicleType}</div>
-                      <div className="text-[11px] text-slate-500">{item.weight} Tons</div>
-                    </Td>
-                    <Td>
-                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
-                        item.legType === 'OutboundLeg2'
-                          ? 'bg-purple-50 text-purple-700 border-purple-200'
-                          : item.status === 'Assigned' 
-                            ? 'bg-amber-50 text-amber-700 border-amber-200' 
-                            : 'bg-sky-50 text-sky-700 border-sky-100'
-                      }`}>
-                        {item.legType === 'OutboundLeg2' ? 'Outbound Leg 2' : item.status === 'Assigned' ? 'Awaiting Fleet' : item.status}
-                      </span>
-                    </Td>
-                    <Td>
-                      <button 
-                        onClick={() => openAssignPanel(item)}
-                        className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-[13px] font-bold transition-all shadow-sm flex items-center gap-2"
-                      >
-                        <Plus className="w-4 h-4" />
-                        {item.legType === "OutboundLeg2" ? "Assign Leg 2" : "Assign Trip"}
-                      </button>
-                    </Td>
-                  </tr>
-                ))
-              )}
-            </ProtoTable>
-          </div>
+      {/* 2. SEARCH & TOOLBAR */}
+      <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex items-center px-3 sm:px-4 gap-3 flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+          <input 
+            type="text" 
+            placeholder="Search pending assignments by Indent ID, customer, route, cargo..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-transparent border-none focus:outline-none text-xs sm:text-sm text-slate-800 font-medium placeholder:text-slate-400 py-1.5"
+          />
+          {searchQuery && (
+            <button 
+              onClick={() => setSearchQuery("")}
+              className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="flex flex-col min-h-0 flex-1">
-          {loading ? (
-            <div className="flex justify-center p-16">
-              <Activity className="animate-spin text-blue-600 w-8 h-8" />
-            </div>
-          ) : filteredIndents.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-20 flex flex-col items-center justify-center text-center mt-2">
-              <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mb-6">
-                <Box className="w-8 h-8 text-slate-300" />
-              </div>
-              <h3 className="text-[16px] font-bold text-slate-800 mb-1">
-                {searchQuery ? "No matching indents found" : "No Pending Indents"}
-              </h3>
-              <p className="text-[14px] text-slate-500 max-w-sm mx-auto mb-4">
-                {searchQuery 
-                  ? `No indents matched "${searchQuery}".` 
-                  : "All indents have been assigned or there are no active indents requiring assignments right now."}
-              </p>
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery("")}
-                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-4 py-2 rounded-xl transition-all"
-                >
-                  Clear Filter
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-              {filteredIndents.map(item => (
-                <div key={item.id} className="bg-white rounded-2xl p-0 shadow-sm border border-slate-200 overflow-hidden flex flex-col">
-                  {/* Ticket Header */}
-                  <div className="bg-slate-50/80 p-4 border-b border-slate-100 flex justify-between items-center">
-                    <div className="flex items-center gap-3">
-                      <div className={`p-1.5 rounded-lg ${item.legType === 'OutboundLeg2' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
-                        <Handshake className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="font-mono font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                          <span>{item.tripId ? `TRP-${1000 + item.tripId}` : `IND-${1000 + item.indentId}`}</span>
-                          {item.warehouseLocation && (
-                            <>
-                              {(item.legType === "InboundLeg1" || item.serviceScope === "SourceToHub") && (
-                                <span className="px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded text-[9px] font-bold uppercase">Leg 1</span>
-                              )}
-                              {item.legType === "OutboundLeg2" && (
-                                <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 rounded text-[9px] font-bold uppercase">Leg 2</span>
-                              )}
-                              {item.legType !== "InboundLeg1" && item.legType !== "OutboundLeg2" && item.serviceScope !== "SourceToHub" && (
-                                <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[9px] font-bold uppercase">Full Route</span>
-                              )}
-                            </>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-medium mt-0.5 line-clamp-1">{item.customer?.name || "Unknown"}</div>
-                      </div>
-                    </div>
-                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                      item.legType === 'OutboundLeg2'
-                        ? 'bg-purple-50 text-purple-700 border-purple-200'
-                        : item.status === 'Assigned' 
-                          ? 'bg-amber-50 text-amber-700 border-amber-200' 
-                          : 'bg-sky-50 text-sky-700 border-sky-100'
-                    }`}>
-                      {item.legType === 'OutboundLeg2' ? 'Outbound Leg 2' : item.status === 'Assigned' ? 'Awaiting Fleet' : item.status}
-                    </span>
-                  </div>
-                  
-                  {/* Ticket Route */}
-                  <div className="px-5 py-5 border-b border-slate-100 border-dashed relative">
-                    {item.warehouseLocation ? (
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 flex-wrap font-semibold text-slate-800 text-xs">
-                          <span>{item.source}</span>
-                          <span className="text-slate-300">→</span>
-                          <span className="font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10px]">
-                            {item.warehouseLocation} (Hub)
-                          </span>
-                          <span className="text-slate-300">→</span>
-                          <span>{item.destination}</span>
-                        </div>
-                        <div>
-                          {item.legType === 'InboundLeg1' || item.serviceScope === 'SourceToHub' ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              📍 Leg 1: {item.source} → {item.warehouseLocation} (Hub)
-                            </span>
-                          ) : item.legType === 'OutboundLeg2' ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                              📍 Leg 2: {item.warehouseLocation} (Hub) → {item.destination}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              🛣️ Entire Route: {item.source} → {item.destination}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-4">
-                        <div className="flex-1">
-                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Source</div>
-                          <div className="font-semibold text-slate-800 text-sm truncate" title={item.source}>{item.source}</div>
-                        </div>
-                        <div className="flex-shrink-0 flex items-center justify-center">
-                          <div className="w-8 h-px bg-slate-300"></div>
-                          <div className="w-6 h-6 rounded-full border border-slate-200 flex items-center justify-center mx-1 bg-white shadow-sm z-10">
-                            <span className="text-[10px]">→</span>
-                          </div>
-                          <div className="w-8 h-px bg-slate-300"></div>
-                        </div>
-                        <div className="flex-1 text-right">
-                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Destination</div>
-                          <div className="font-semibold text-slate-800 text-sm truncate" title={item.destination}>{item.destination}</div>
-                        </div>
-                      </div>
+
+        <div className="flex items-center gap-1.5 px-2 justify-end shrink-0">
+          <button 
+            onClick={() => setViewMode('list')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition-all ${viewMode === 'list' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'text-slate-500 hover:bg-slate-50'}`}
+          >
+            <List className="w-3.5 h-3.5" /> Table
+          </button>
+          <button 
+            onClick={() => setViewMode('grid')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition-all ${viewMode === 'grid' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'text-slate-500 hover:bg-slate-50'}`}
+          >
+            <Grid className="w-3.5 h-3.5" /> Grid
+          </button>
+        </div>
+      </div>
+
+      {/* 3. ASSIGNMENT POOL CONTENT */}
+      {loading ? (
+        <div className="flex justify-center p-20 bg-white rounded-2xl border border-slate-200">
+          <Activity className="animate-spin text-blue-600 w-8 h-8" />
+        </div>
+      ) : filteredIndents.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 flex flex-col items-center justify-center text-center">
+          <div className="w-14 h-14 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mb-4">
+            <Box className="w-7 h-7" />
+          </div>
+          <h3 className="text-base font-bold text-slate-900 mb-1">
+            {searchQuery ? "No matching loads found" : "All Indents Assigned!"}
+          </h3>
+          <p className="text-slate-500 text-xs mb-6 max-w-sm">
+            {searchQuery ? `No records matched "${searchQuery}".` : "There are currently no loads awaiting vehicle or driver dispatch."}
+          </p>
+          <Link
+            href="/trips/indents"
+            className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs"
+          >
+            + Create New Indent
+          </Link>
+        </div>
+      ) : viewMode === 'list' ? (
+        /* Table View */
+        <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden">
+          <ProtoTable headers={["ORDER / INDENT #", "CUSTOMER", "ROUTE", "VEHICLE REQ.", "CARGO & WEIGHT", "SCHEDULE", "ACTIONS"]}>
+            {filteredIndents.map((item) => (
+              <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
+                <Td className="font-mono font-bold text-xs text-slate-900">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>{item.tripId ? `TRP-${1000 + item.tripId}` : `IND-${1000 + item.indentId}`}</span>
+                    {item.warehouseLocation && (
+                      <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded text-[9px] font-bold">
+                        {item.legType === "OutboundLeg2" ? "Leg 2" : "Leg 1"}
+                      </span>
                     )}
                   </div>
-                  
-                  {/* Ticket Details */}
-                  <div className="px-5 py-4 bg-slate-50/30 flex-1 grid grid-cols-2 gap-y-4 gap-x-2">
-                    <div>
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Vehicle Type</div>
-                      <div className="font-medium text-slate-700 text-[13px]">{item.vehicleType}</div>
+                </Td>
+                <Td className="font-semibold text-slate-800">
+                  {item.customer?.name || "Spot Customer"}
+                </Td>
+                <Td className="text-xs">
+                  {item.warehouseLocation ? (
+                    <div className="flex items-center gap-1 font-medium text-slate-700">
+                      <span>{item.source}</span>
+                      <span className="text-slate-300">→</span>
+                      <span className="font-bold text-amber-700 bg-amber-50 px-1 rounded border border-amber-200 text-[10px]">
+                        {item.warehouseLocation}
+                      </span>
+                      <span className="text-slate-300">→</span>
+                      <span>{item.destination}</span>
                     </div>
-                    <div>
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Weight</div>
-                      <div className="font-medium text-slate-700 text-[13px]">{item.weight} Tons</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Schedule</div>
-                      <div className="font-medium text-slate-700 text-[12px]">
-                        {item.loadingDate ? `${new Date(item.loadingDate).toLocaleDateString()} ${item.loadingTime ? `@ ${formatTime12H(item.loadingTime)}` : ''}` : 'Not set'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Material</div>
-                      <div className="font-medium text-slate-700 text-[13px] line-clamp-1">{item.material || 'Standard goods'}</div>
-                    </div>
+                  ) : (
+                    <span>{item.source} → {item.destination}</span>
+                  )}
+                </Td>
+                <Td className="text-xs font-semibold text-slate-700">
+                  {item.vehicleType}
+                </Td>
+                <Td className="text-xs font-medium text-slate-600">
+                  {item.material} • <strong className="text-slate-900">{item.weight}T</strong>
+                </Td>
+                <Td className="text-xs text-slate-600 whitespace-nowrap">
+                  {item.loadingDate ? new Date(item.loadingDate).toLocaleDateString() : 'Immediate'}
+                  {item.loadingTime && <span className="text-blue-600 font-bold ml-1">@{formatTime12H(item.loadingTime)}</span>}
+                </Td>
+                <Td>
+                  <button 
+                    onClick={() => openAssignPanel(item)}
+                    className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition-all shadow-2xs flex items-center gap-1.5 active:scale-95"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Assign Fleet</span>
+                  </button>
+                </Td>
+              </tr>
+            ))}
+          </ProtoTable>
+        </div>
+      ) : (
+        /* Grid View */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-5">
+          {filteredIndents.map((item) => (
+            <div 
+              key={item.id}
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden group"
+            >
+              <div className="bg-slate-50/80 p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <div className="font-mono font-black text-slate-900 text-sm">
+                    {item.tripId ? `TRP-${1000 + item.tripId}` : `IND-${1000 + item.indentId}`}
                   </div>
-                  
-                  {/* Ticket Action */}
-                  <div className="p-4 bg-white border-t border-slate-100 flex items-center gap-2">
-                    <button 
-                      onClick={() => openAssignPanel(item)}
-                      className="w-full bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm flex items-center justify-center gap-2"
-                    >
-                      <Plus className="w-4 h-4" />
-                      {item.legType === "OutboundLeg2" ? "Assign Leg 2 Fleet" : "Assign Trip"}
-                    </button>
-                  </div>
+                  <div className="text-[11px] text-slate-500 font-semibold">{item.customer?.name || "Spot Customer"}</div>
                 </div>
-              ))}
+                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full uppercase">
+                  Awaiting Fleet
+                </span>
+              </div>
+
+              <div className="p-4 space-y-3 text-xs border-b border-slate-100">
+                <div className="font-semibold text-slate-800 flex items-center gap-1 flex-wrap">
+                  <span>{item.source}</span>
+                  <span className="text-slate-300">→</span>
+                  {item.warehouseLocation && (
+                    <>
+                      <span className="font-bold text-amber-700 bg-amber-50 px-1 py-0.5 rounded text-[10px] border border-amber-200">
+                        {item.warehouseLocation}
+                      </span>
+                      <span className="text-slate-300">→</span>
+                    </>
+                  )}
+                  <span>{item.destination}</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-slate-600">
+                  <div>Required: <strong className="text-slate-900">{item.vehicleType}</strong></div>
+                  <div>Cargo: <strong className="text-slate-900">{item.weight}T ({item.material})</strong></div>
+                  <div>Pickup: <strong className="text-slate-900">{item.loadingDate ? new Date(item.loadingDate).toLocaleDateString() : 'Today'}</strong></div>
+                  <div>Rate: <strong className="text-slate-900">{item.customerRate ? `₹${Number(item.customerRate).toLocaleString()}` : 'Agreed'}</strong></div>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-slate-50/60">
+                <button
+                  onClick={() => openAssignPanel(item)}
+                  className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 px-4 rounded-xl text-xs transition-all shadow-2xs flex items-center justify-center gap-1.5 active:scale-95"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Assign Vehicle & Driver</span>
+                </button>
+              </div>
             </div>
-          )}
+          ))}
         </div>
       )}
 
-      {/* SLIDE-OVER PANEL */}
-      <div 
-        className={`fixed inset-0 bg-slate-900/20 backdrop-blur-sm z-40 transition-opacity duration-300 ${isSidePanelOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-        onClick={() => setIsSidePanelOpen(false)}
-      />
-      <div 
-        className={`fixed top-0 right-0 h-full w-full sm:w-[500px] max-w-full bg-white shadow-2xl z-50 transform transition-transform duration-300 ease-in-out flex flex-col border-l border-slate-200 ${isSidePanelOpen ? 'translate-x-0' : 'translate-x-full'}`}
-      >
-        <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-xl font-bold text-slate-800">
-                {selectedIndent?.legType === "OutboundLeg2" ? "Assign Outbound Leg 2" : "Assign Trip"}
-              </h2>
-              {selectedIndent?.warehouseLocation && (
-                <>
-                  {(selectedIndent.legType === "InboundLeg1" || selectedIndent.serviceScope === "SourceToHub") && (
-                    <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-[10px] font-bold uppercase">Leg 1 (To Hub)</span>
-                  )}
-                  {selectedIndent.legType === "OutboundLeg2" && (
-                    <span className="px-2 py-0.5 bg-purple-100 text-purple-700 rounded text-[10px] font-bold uppercase">Leg 2 (To Dest)</span>
-                  )}
-                  {selectedIndent.legType !== "InboundLeg1" && selectedIndent.legType !== "OutboundLeg2" && selectedIndent.serviceScope !== "SourceToHub" && (
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[10px] font-bold uppercase">Entire Route</span>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="text-[13px] text-slate-500 mt-1 font-medium flex items-center gap-2 flex-wrap">
-              {selectedIndent?.warehouseLocation ? (
-                <span className="flex items-center gap-1 font-medium text-slate-700">
-                  {selectedIndent.source} → <span className="font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10.5px]">{selectedIndent.warehouseLocation} (Hub)</span> → {selectedIndent.destination}
-                </span>
-              ) : (
-                <span>{selectedIndent ? `${selectedIndent.source} → ${selectedIndent.destination}` : ""}</span>
-              )}
-              <span className="text-slate-400">•</span>
-              <span>{selectedIndent?.weight}T</span>
-            </div>
-          </div>
-          <button 
-            onClick={() => setIsSidePanelOpen(false)}
-            className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-8">
-          <form id="assign-form" onSubmit={handleSubmit} className="space-y-6">
+      {/* 4. SLIDE-OVER ASSIGNMENT PANEL */}
+      {isSidePanelOpen && (
+        <div className="fixed inset-0 z-[100] flex justify-end">
+          <div 
+            className="absolute inset-0 bg-slate-900/30 backdrop-blur-xs transition-opacity" 
+            onClick={() => setIsSidePanelOpen(false)} 
+          />
+          
+          <div className="relative w-full sm:max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
             
-            <div className="space-y-4">
-              <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 border-b border-slate-100 pb-2">Fleet Details</h3>
-              
+            {/* Drawer Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
-                <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Fleet Vendor <span className="text-slate-400 font-normal">(Optional for Own Fleet)</span></label>
-                <select 
-                  value={formData.vendorId} 
-                  onChange={e => {
-                    const vId = e.target.value;
-                    setFormData(prev => ({ ...prev, vendorId: vId, vehicleId: "", driverId: "" }));
-                  }} 
-                  disabled={!!selectedIndent?.trip?.vendorId} 
-                  className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all disabled:opacity-50"
-                >
-                  <option value="">No Vendor (Own Fleet)</option>
-                  {vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
+                <h3 className="font-black text-lg text-slate-900 tracking-tight">
+                  Dispatch & Fleet Assignment
+                </h3>
+                <div className="text-xs font-medium text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  <span className="font-bold text-slate-800">
+                    {selectedIndent?.source} → {selectedIndent?.destination}
+                  </span>
+                  <span>•</span>
+                  <span>{selectedIndent?.weight}T Cargo</span>
+                </div>
               </div>
+              <button 
+                onClick={() => setIsSidePanelOpen(false)} 
+                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              <div className="grid grid-cols-2 gap-4">
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 custom-table-scroll">
+              <form id="assignForm" onSubmit={handleSubmit} className="space-y-5">
+                
+                {/* Fleet Category Switcher */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    Asset Sourcing Type *
+                  </label>
+                  <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFleetMode('OWN');
+                        setFormData(prev => ({
+                          ...prev,
+                          vendorId: "",
+                          fixedRate: "0",
+                          ratePerTon: "0",
+                          advanceAmount: "0",
+                          supplierPaymentTo: "Driver"
+                        }));
+                      }}
+                      className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${fleetMode === 'OWN' ? "bg-white text-blue-700 shadow-2xs" : "text-slate-600 hover:text-slate-900"}`}
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>🏢 Own Fleet (Company Asset)</span>
+                    </button>
+                    
+                    <button
+                      type="button"
+                      onClick={() => setFleetMode('VENDOR')}
+                      className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${fleetMode === 'VENDOR' ? "bg-white text-blue-700 shadow-2xs" : "text-slate-600 hover:text-slate-900"}`}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>🤝 Market Vendor Truck</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* If Market Vendor, select Vendor */}
+                {fleetMode === 'VENDOR' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                      Fleet Vendor Partner *
+                    </label>
+                    <select
+                      required={fleetMode === 'VENDOR'}
+                      value={formData.vendorId}
+                      onChange={e => {
+                        const vid = e.target.value;
+                        setFormData(prev => ({ ...prev, vendorId: vid, vehicleId: "", driverId: "" }));
+                      }}
+                      className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 bg-slate-50/50 focus:outline-blue-500"
+                    >
+                      <option value="">— Select Fleet Vendor —</option>
+                      {vendors.map(v => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.city || "Hub"}) • GST: {v.gstin || "Unregistered"}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Vehicle Selection & Proximity Sorting */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-[13px] font-bold text-slate-700">Vehicle</label>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Select Vehicle *
+                    </label>
                     {isCalculatingProximity && (
-                      <span className="text-[10px] text-blue-600 flex items-center gap-1 font-medium">
-                        <Activity className="w-3 h-3 animate-spin" /> Checking nearby...
+                      <span className="text-[10px] text-blue-600 flex items-center gap-1">
+                        <Activity className="w-3 h-3 animate-spin" /> Checking GPS distance...
                       </span>
                     )}
                   </div>
+
                   {pickupLocationName && vehicleProximityMap.size > 0 && (
-                    <div className="mb-1.5 text-[10.5px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/80 flex items-center gap-1 truncate">
-                      <span>🎯 Sorted by proximity to pickup:</span>
-                      <span className="font-bold underline truncate">{pickupLocationName}</span>
+                    <div className="mb-2 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 flex items-center gap-1">
+                      <span>🎯 Sorted by proximity to pickup point:</span>
+                      <span className="font-bold underline">{pickupLocationName}</span>
                     </div>
                   )}
-                  <select required value={formData.vehicleId} onChange={e => setFormData({...formData, vehicleId: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all">
-                    <option value="">Select Vehicle</option>
-                    {filteredVehicles.map(v => {
+
+                  <select
+                    required
+                    value={formData.vehicleId}
+                    onChange={e => handleVehicleChange(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 bg-slate-50/50 focus:outline-blue-500"
+                  >
+                    <option value="">— Select Vehicle —</option>
+                    {availableVehicles.map(v => {
                       const prox = vehicleProximityMap.get(v.id);
-                      const badge = prox?.isNearby
-                        ? `🎯 ${prox.distKm} km from pickup [Nearby]`
-                        : prox?.distKm !== undefined
-                        ? `${prox.distKm} km away`
-                        : "";
+                      const badge = prox?.isNearby ? ` [Nearby: ${prox.distKm} km]` : prox?.distKm ? ` [${prox.distKm} km away]` : "";
                       return (
                         <option key={v.id} value={v.id}>
-                          {v.vehicleNumber} ({v.capacity}T){badge ? ` • ${badge}` : ""}
+                          {v.vehicleNumber} ({v.capacity}T, {v.type || "Truck"}){badge}
                         </option>
                       );
                     })}
                   </select>
                 </div>
 
+                {/* Driver Selection & WhatsApp Mode */}
                 <div>
-                  <label className="block text-[13px] font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                    <span>Driver</span>
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                    <span>Driver Allocation *</span>
                     {formData.driverId && (
-                      <span className="text-[11px] text-emerald-700 font-semibold">
-                        WhatsApp Enabled
+                      <span className="text-emerald-700 font-bold text-[10px]">
+                        ✓ WhatsApp Dispatch Ready
                       </span>
                     )}
                   </label>
-                  <select required value={formData.driverId} onChange={e => setFormData({...formData, driverId: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all">
-                    <option value="">Select Driver</option>
-                    {filteredDrivers.map(d => (
+                  <select
+                    required
+                    value={formData.driverId}
+                    onChange={e => setFormData({...formData, driverId: e.target.value})}
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 bg-slate-50/50 focus:outline-blue-500"
+                  >
+                    <option value="">— Select Driver —</option>
+                    {availableDrivers.map(d => (
                       <option key={d.id} value={d.id}>
                         {d.name} {d.phone ? `(+91 ${d.phone})` : "(No Phone)"}
                       </option>
                     ))}
                   </select>
                 </div>
-              </div>
 
-              {formData.driverId && (
-                (() => {
-                  const currDriver = drivers.find(d => d.id.toString() === formData.driverId);
-                  const isSim = currDriver?.trackingType === "SIM_TRACKING";
-                  return (
-                    <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${isSim ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${isSim ? 'bg-emerald-500' : 'bg-blue-500'} animate-pulse shrink-0`}></span>
-                          <span className="font-bold">
-                            {isSim ? "🟢 Keypad Phone (Dotmove SIM Tracking)" : "🔵 Smartphone GPS (WhatsApp Driver Link)"}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border shrink-0">
-                          {currDriver?.phone ? `+91 ${currDriver.phone}` : "No phone"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] opacity-85 leading-snug">
-                        {isSim 
-                          ? "Driver will be tracked automatically via cellular tower signals. No smartphone or app required."
-                          : "Driver will receive an automated WhatsApp link to broadcast high-precision satellite GPS."}
-                      </p>
+                {/* Commercials: Supplier Hire Rate (Only for Market Vendor) */}
+                {fleetMode === 'VENDOR' ? (
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <DollarSign className="w-4 h-4 text-emerald-600" />
+                        Vendor Carrier Cost
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        Market Hire
+                      </span>
                     </div>
-                  );
-                })()
-              )}
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] text-slate-500 font-bold block mb-1">Pricing Model</label>
+                        <select
+                          value={formData.bookingType}
+                          onChange={e => setFormData({...formData, bookingType: e.target.value})}
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 bg-white"
+                        >
+                          <option value="Fixed">Fixed Lumpsum (₹)</option>
+                          <option value="PerTon">Per Ton Rate (₹/T)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-slate-500 font-bold block mb-1">
+                          {formData.bookingType === "Fixed" ? "Agreed Carrier Rate (₹)" : "Carrier Rate Per Ton (₹)"}
+                        </label>
+                        <input
+                          required
+                          type="number"
+                          value={formData.bookingType === "Fixed" ? formData.fixedRate : formData.ratePerTon}
+                          onChange={e => {
+                            const val = e.target.value;
+                            if (formData.bookingType === "Fixed") {
+                              const r = parseFloat(val) || 0;
+                              const adv = Math.round(r * (formData.advancePercent / 100));
+                              setFormData({...formData, fixedRate: val, advanceAmount: adv.toString()});
+                            } else {
+                              const rpt = parseFloat(val) || 0;
+                              const w = selectedIndent?.weight || 0;
+                              const total = rpt * w;
+                              const adv = Math.round(total * (formData.advancePercent / 100));
+                              setFormData({...formData, ratePerTon: val, advanceAmount: adv.toString()});
+                            }
+                          }}
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold font-mono text-slate-900 bg-white"
+                          placeholder="e.g. 38000"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Advance Percentage Shortcuts */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10px] text-slate-500 font-bold">Advance Payment to Carrier:</label>
+                        <div className="flex items-center gap-1">
+                          {[70, 80, 90, 100].map(pct => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => applyAdvancePercent(pct)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all ${formData.advancePercent === pct ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600 border-slate-300"}`}
+                            >
+                              {pct}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <input
+                          required
+                          type="number"
+                          value={formData.advanceAmount}
+                          onChange={e => setFormData({...formData, advanceAmount: e.target.value})}
+                          className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold font-mono text-slate-900 bg-white"
+                          placeholder="Advance Amount"
+                        />
+                        <div className="border border-slate-200 bg-slate-100 rounded-xl px-3 py-2 text-[11px] font-medium text-slate-600 flex items-center justify-between">
+                          <span>Balance on POD:</span>
+                          <strong className="text-slate-900 font-mono">
+                            ₹{Math.max(0, commercialMargin.supplierCost - (parseFloat(formData.advanceAmount) || 0)).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-slate-500 font-bold block mb-1">Advance Beneficiary</label>
+                      <div className="flex bg-slate-200/60 p-0.5 rounded-lg text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setFormData({...formData, supplierPaymentTo: "Vendor"})}
+                          className={`flex-1 py-1 rounded-md transition-all ${formData.supplierPaymentTo === "Vendor" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"}`}
+                        >
+                          Vendor Bank
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormData({...formData, supplierPaymentTo: "Driver"})}
+                          className={`flex-1 py-1 rounded-md transition-all ${formData.supplierPaymentTo === "Driver" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"}`}
+                        >
+                          Direct to Driver
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* Own Fleet Note */
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      Internal Company Fleet Allocation
+                    </span>
+                    <p className="text-[11px] text-emerald-800 leading-snug">
+                      Zero third-party vendor charges. Revenue from this shipment will contribute directly to company operational gross margins.
+                    </p>
+                  </div>
+                )}
+
+                {/* 5. LIVE COMMERCIAL MARGIN PREVIEW CARD */}
+                <div className={`p-4 rounded-2xl border text-xs space-y-2.5 ${commercialMargin.isLossMaking ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-slate-900 text-white border-slate-800'}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold uppercase tracking-wider text-[10px] text-slate-400">
+                      Live Trip Profitability Preview
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${commercialMargin.isLossMaking ? 'bg-rose-200 text-rose-800' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}`}>
+                      {commercialMargin.isLossMaking ? '⚠️ Loss-Making Rate' : `+${commercialMargin.marginPct}% Margin`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/10 text-center">
+                    <div>
+                      <div className="text-[10px] text-slate-400">Customer Billed</div>
+                      <div className="font-mono font-bold text-xs mt-0.5">
+                        ₹{commercialMargin.customerRevenue.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Carrier Cost</div>
+                      <div className="font-mono font-bold text-xs mt-0.5">
+                        ₹{commercialMargin.supplierCost.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Estimated Profit</div>
+                      <div className={`font-mono font-bold text-xs mt-0.5 ${commercialMargin.isLossMaking ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        +₹{commercialMargin.profit.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Initial Odometer & Start Date */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Starting Odometer (KM)</label>
+                    <input 
+                      type="number" 
+                      value={formData.startingKM} 
+                      onChange={e => setFormData({...formData, startingKM: e.target.value})} 
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-blue-500" 
+                      placeholder="e.g. 45210" 
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Trip Dispatch Date</label>
+                    <input 
+                      type="date" 
+                      value={formData.tripStartDate} 
+                      onChange={e => setFormData({...formData, tripStartDate: e.target.value})} 
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-blue-500" 
+                    />
+                  </div>
+                </div>
+
+              </form>
             </div>
 
-            {formData.vendorId && (
-              <div className="space-y-4 pt-4">
-                <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 border-b border-slate-100 pb-2">Commercials & Tracking</h3>
+            {/* Drawer Footer */}
+            <div className="p-5 border-t border-slate-100 bg-white flex items-center gap-3">
+              <button 
+                type="button" 
+                onClick={() => setIsSidePanelOpen(false)}
+                className="flex-1 py-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                form="assignForm" 
+                disabled={isSubmitting}
+                className="flex-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md shadow-blue-600/20 text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <><Activity className="w-4 h-4 animate-spin" /> Dispatching...</>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Confirm Dispatch & Create Trip</span>
+                  </>
+                )}
+              </button>
+            </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Booking Type</label>
-                    <select value={formData.bookingType} onChange={e => setFormData({...formData, bookingType: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all">
-                      <option value="Fixed">Fixed Rate</option>
-                      <option value="PerTon">Per Ton Rate</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    {formData.bookingType === "Fixed" ? (
-                      <>
-                        <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Fixed Rate (₹) {!!selectedIndent?.trip?.vendorId && <span className="text-emerald-600 ml-1">(Agreed in RFQ)</span>}</label>
-                        <input required type="number" disabled={!!selectedIndent?.trip?.vendorId} value={formData.fixedRate} 
-                          onChange={e => {
-                            const rate = parseFloat(e.target.value) || 0;
-                            setFormData({...formData, fixedRate: e.target.value, advanceAmount: (rate * 0.9).toString()});
-                          }} 
-                          className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all disabled:opacity-60 disabled:cursor-not-allowed" 
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Rate Per Ton (₹)</label>
-                        <input required type="number" value={formData.ratePerTon} 
-                          onChange={e => {
-                            const rate = parseFloat(e.target.value) || 0;
-                            const weight = selectedIndent?.weight || 0;
-                            setFormData({...formData, ratePerTon: e.target.value, advanceAmount: (rate * weight * 0.9).toString()});
-                          }} 
-                          className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all" 
-                        />
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-[13px] font-bold text-slate-700">Advance Amount (₹)</label>
-                      <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">90% Policy Applied</span>
-                    </div>
-                    <input required type="number" value={formData.advanceAmount} onChange={e => setFormData({...formData, advanceAmount: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all" />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-bold text-slate-700 mb-1.5">Starting KM</label>
-                    <input type="number" value={formData.startingKM} onChange={e => setFormData({...formData, startingKM: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] bg-slate-50/50 text-slate-900 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all" placeholder="Optional" />
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="block text-[13px] font-bold text-slate-700 mb-2">Advance Payee (Visible to payee in App)</label>
-                  <div className="flex bg-slate-100 p-1 rounded-xl w-full">
-                    <button type="button" onClick={() => setFormData({...formData, supplierPaymentTo: "Vendor"})} className={`flex-1 py-2 text-[13px] font-bold rounded-lg transition-all ${formData.supplierPaymentTo === "Vendor" ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                      Fleet Vendor
-                    </button>
-                    <button type="button" onClick={() => setFormData({...formData, supplierPaymentTo: "Driver"})} className={`flex-1 py-2 text-[13px] font-bold rounded-lg transition-all ${formData.supplierPaymentTo === "Driver" ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                      Direct to Driver
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-            
-          </form>
+          </div>
         </div>
+      )}
 
-        <div className="p-6 border-t border-slate-100 bg-white">
-          <button 
-            type="submit" 
-            form="assign-form"
-            disabled={isSubmitting}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {isSubmitting ? "Processing..." : "Assign & Create Trip"}
-          </button>
-        </div>
-      </div>
-
-      {/* Post-Assignment Driver GPS Tracking Access Modal */}
+      {/* 5. POST-ASSIGNMENT WHATSAPP DISPATCH MODAL */}
       {assignedTripResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl text-white">
             
-            {/* Modal Header */}
+            {/* Header */}
             <div className="p-5 bg-gradient-to-r from-emerald-950/60 to-slate-900 border-b border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shadow-inner">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-white">Trip Assigned Successfully!</h3>
-                  <p className="text-xs text-slate-400">Driver Live GPS Access Link is ready to share</p>
+                  <h3 className="text-base font-black text-white">Trip Dispatched Successfully!</h3>
+                  <p className="text-xs text-slate-400">Driver tracking link & dispatch card are ready</p>
                 </div>
               </div>
               <button 
                 onClick={() => setAssignedTripResult(null)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition"
+                className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Modal Body */}
+            {/* Body */}
             <div className="p-6 space-y-4">
-              
-              {/* Trip Details Card */}
               {(() => {
-                const isSim = assignedTripResult.driver?.trackingType === 'SIM_TRACKING';
                 const origin = typeof window !== 'undefined' ? window.location.origin : '';
                 const trackingUrl = `${origin}/driver/trip/${assignedTripResult.tripId}`;
                 const driverPhone = assignedTripResult.driver?.phone || "";
                 const cleanPhone = driverPhone.replace(/\D/g, '');
-                // Previous TransitFlow message:
-                // const waMessage = `🚛 *TransitFlow · Trip Assignment*\n\nHello *${assignedTripResult.driver?.name || 'Driver'}*,\nTrip #${assignedTripResult.tripId} has been assigned to you with Vehicle *${assignedTripResult.vehicle?.vehicleNumber}*.\n\nRoute: ${assignedTripResult.indent?.source} ➔ ${assignedTripResult.indent?.destination}\n\n📍 *Start Live GPS Tracking:*\nTap this link on your phone to start the trip and share live GPS:\n👉 ${trackingUrl}`;
-                const waMessage = `🚛 *LogiPulse · Trip Assignment*\n\nHello *${assignedTripResult.driver?.name || 'Driver'}*,\nTrip #${assignedTripResult.tripId} has been assigned to you with Vehicle *${assignedTripResult.vehicle?.vehicleNumber}*.\n\nRoute: ${assignedTripResult.indent?.source} ➔ ${assignedTripResult.indent?.destination}\n\n📍 *Start Live GPS Tracking:*\nTap this link on your phone to start the trip and share live GPS:\n👉 ${trackingUrl}`;
+                const waMessage = `🚛 *LogiPulse Dispatch Confirmation*\n\nHello *${assignedTripResult.driver?.name || 'Driver'}*,\nTrip *TRP-${1000 + assignedTripResult.tripId}* has been assigned to you with Vehicle *${assignedTripResult.vehicle?.vehicleNumber}*.\n\nRoute: ${assignedTripResult.indent?.source} ➔ ${assignedTripResult.indent?.destination}\n\n📍 *Start Live GPS Tracking:*\nTap this link on your phone to broadcast live satellite GPS:\n👉 ${trackingUrl}`;
 
                 return (
                   <>
-                    <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2.5 text-xs">
+                    <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
                       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                        <span className="text-slate-400 font-semibold">Assigned Trip</span>
-                        <span className="font-black text-white text-sm">TRIP #{assignedTripResult.tripId}</span>
+                        <span className="text-slate-400 font-semibold">Trip ID</span>
+                        <span className="font-black text-white text-sm">TRP-{1000 + assignedTripResult.tripId}</span>
                       </div>
                       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                         <span className="text-slate-400 font-semibold">Vehicle</span>
-                        <span className="font-bold text-white">{assignedTripResult.vehicle?.vehicleNumber || "Assigned Vehicle"}</span>
+                        <span className="font-bold text-white">{assignedTripResult.vehicle?.vehicleNumber}</span>
                       </div>
                       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                        <span className="text-slate-400 font-semibold">Driver & Phone</span>
-                        <span className="font-bold text-emerald-400">{assignedTripResult.driver?.name || "Driver"} • {assignedTripResult.driver?.phone ? `+91 ${assignedTripResult.driver?.phone}` : "No phone"}</span>
-                      </div>
-                      <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                        <span className="text-slate-400 font-semibold">Tracking Mode</span>
-                        <span className={`font-bold px-2 py-0.5 rounded-full text-[11px] ${isSim ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-blue-950 text-blue-300 border border-blue-800'}`}>
-                          {isSim ? "🟢 Keypad Phone SIM (Dotmove)" : "🔵 Smartphone GPS (WhatsApp Link)"}
-                        </span>
+                        <span className="text-slate-400 font-semibold">Driver</span>
+                        <span className="font-bold text-emerald-400">{assignedTripResult.driver?.name} (+91 {driverPhone})</span>
                       </div>
                       <div className="flex items-center justify-between pt-0.5">
                         <span className="text-slate-400 font-semibold">Route</span>
@@ -953,84 +1045,84 @@ export default function AssignmentPage() {
                       </div>
                     </div>
 
-                    {/* Automatic Dispatch Confirmation Banner */}
-                    <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl p-3 flex items-center gap-2.5 text-xs text-emerald-200">
-                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0 text-emerald-400">
-                        <Check className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="font-bold text-white block">WhatsApp Message Sent Automatically!</span>
-                        <span className="text-[11px] text-emerald-300/90">
-                          The tracking link has already been dispatched to driver <strong>{assignedTripResult.driver?.name}</strong> (+91 {driverPhone}) in background.
-                        </span>
-                      </div>
+                    {/* Copy Link Input */}
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                      <span className="font-mono text-slate-300 truncate max-w-[320px]">{trackingUrl}</span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(trackingUrl);
+                          setCopiedModalLink(true);
+                          setTimeout(() => setCopiedModalLink(false), 2000);
+                        }}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-blue-400 font-bold rounded-lg flex items-center gap-1 border border-slate-700 shrink-0"
+                      >
+                        {copiedModalLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedModalLink ? "Copied!" : "Copy"}
+                      </button>
                     </div>
 
-                    {/* Explanatory Box */}
-                    {isSim ? (
-                      <div className="bg-emerald-950/40 border border-emerald-900/50 rounded-2xl p-3.5 text-xs text-emerald-200 leading-relaxed">
-                        <p className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                          <Share2 className="w-4 h-4 text-emerald-400" /> Keypad Phone SIM Tracking:
-                        </p>
-                        Driver <strong>{assignedTripResult.driver?.name}</strong> is set to cellular SIM tracking. The truck is now plotted on your <strong>Live Fleet Map</strong> at <strong>{assignedTripResult.indent?.source}</strong> and coordinates will be gathered via Dotmove cell tower triangulation without requiring a smartphone.
-                      </div>
-                    ) : (
-                      <div className="bg-blue-950/40 border border-blue-900/50 rounded-2xl p-3.5 text-xs text-blue-200 leading-relaxed">
-                        <p className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                          <Share2 className="w-4 h-4 text-blue-400" /> How Live Smartphone GPS Works:
-                        </p>
-                        When the driver opens the link on their phone and taps <strong>&quot;Start Trip &amp; Share GPS&quot;</strong>, their phone&apos;s real-time satellite coordinates stream straight into your <strong>Live Fleet Map</strong>.
-                      </div>
-                    )}
-
-                    {/* GPS Link Box (Always visible for smartphone GPS or manual access) */}
-                    <div className="space-y-3 pt-1">
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                        <span className="font-mono text-slate-300 truncate max-w-[320px]">{trackingUrl}</span>
+                    {/* WhatsApp Action Button */}
+                    <div className="space-y-2 pt-2">
+                      {cleanPhone ? (
                         <button
-                          onClick={() => {
-                            navigator.clipboard.writeText(trackingUrl);
-                            setCopiedModalLink(true);
-                            setTimeout(() => setCopiedModalLink(false), 2500);
+                          type="button"
+                          disabled={sendingWaDispatch}
+                          onClick={async () => {
+                            setSendingWaDispatch(true);
+                            setWaDispatchResult(null);
+                            try {
+                              const waRes: any = await notifyTripDriverWhatsApp(assignedTripResult.tripId);
+                              setWaDispatchResult(
+                                waRes?.success
+                                  ? `✅ Dispatched directly via WhatsApp Business API (${waRes?.status || "Delivered"})`
+                                  : waRes?.errorMessage || "WhatsApp dispatch failed"
+                              );
+                            } catch (err: any) {
+                              setWaDispatchResult(err?.message || "Failed to send WhatsApp API dispatch");
+                            } finally {
+                              setSendingWaDispatch(false);
+                            }
                           }}
-                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-blue-400 font-bold rounded-lg flex items-center gap-1 border border-slate-700 shrink-0 ml-2"
+                          className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-900/30 transition flex items-center justify-center gap-2 disabled:opacity-60"
                         >
-                          {copiedModalLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                          {copiedModalLink ? "Copied!" : "Copy"}
+                          <MessageSquare className="w-4 h-4 fill-current" />
+                          <span>
+                            {sendingWaDispatch
+                              ? "Sending via WhatsApp Business API..."
+                              : waDispatchResult || `Send WhatsApp Dispatch to Driver (+91 ${driverPhone})`}
+                          </span>
                         </button>
-                      </div>
+                      ) : null}
 
-                      {/* Action Buttons */}
-                      <div className="space-y-2 pt-1">
-                        <a
-                          href="/map"
-                          className="w-full py-3.5 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl shadow-lg transition flex items-center justify-center gap-2"
-                        >
-                          <Navigation className="w-4 h-4 text-white" />
-                          Track Vehicle on Live Fleet Map Now
-                        </a>
-
-                        {cleanPhone && (
-                          <a
-                            href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(waMessage)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-emerald-900/60 font-semibold text-xs rounded-xl transition flex items-center justify-center gap-2"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5 fill-current" />
-                            Re-send via WhatsApp Web (Optional Fallback)
-                          </a>
-                        )}
-                      </div>
+                      <Link
+                        href="/map"
+                        className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-900/30 transition flex items-center justify-center gap-2"
+                      >
+                        <Navigation className="w-4 h-4 text-white" />
+                        <span>Track Trip on Live Fleet Map</span>
+                      </Link>
                     </div>
                   </>
                 );
               })()}
-
             </div>
+
           </div>
         </div>
       )}
+
     </div>
+  );
+}
+
+export default function AssignmentPage() {
+  return (
+    <Suspense fallback={
+      <div className="p-20 flex justify-center">
+        <Activity className="animate-spin text-blue-600 w-8 h-8" />
+      </div>
+    }>
+      <AssignmentContent />
+    </Suspense>
   );
 }

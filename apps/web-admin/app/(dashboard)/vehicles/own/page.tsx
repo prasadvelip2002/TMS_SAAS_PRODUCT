@@ -1,9 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { fetchApi } from "@/lib/api";
 import { ProtoTable, Td } from "@/components/PrototypeUI";
-import { Search, Grid, List, Plus, CreditCard, X, Activity } from "lucide-react";
+import { Search, Grid, List, Plus, CreditCard, X, Activity, AlertTriangle, CheckCircle2, Wrench, Truck, RefreshCw, ShieldAlert } from "lucide-react";
+
+function getVehicleCompliance(v: { insuranceExpiry?: string; permitExpiry?: string; fitnessExpiry?: string }) {
+  const docs = [
+    { label: "Insurance", date: v.insuranceExpiry },
+    { label: "Permit", date: v.permitExpiry },
+    { label: "Fitness", date: v.fitnessExpiry },
+  ].filter(d => Boolean(d.date));
+
+  if (docs.length === 0) {
+    return { status: "untracked" as const, alerts: [] as string[], minDays: null as number | null };
+  }
+
+  const now = Date.now();
+  const expired: string[] = [];
+  const expiringSoon: string[] = [];
+  let minDays = Infinity;
+
+  docs.forEach(d => {
+    const ms = new Date(d.date!).getTime() - now;
+    const days = Math.ceil(ms / (1000 * 60 * 60 * 24));
+    if (days < minDays) minDays = days;
+    if (days < 0) expired.push(`${d.label} expired`);
+    else if (days <= 30) expiringSoon.push(`${d.label} (${days}d)`);
+  });
+
+  if (expired.length > 0) {
+    return { status: "expired" as const, alerts: [...expired, ...expiringSoon], minDays };
+  }
+  if (expiringSoon.length > 0) {
+    return { status: "expiring" as const, alerts: expiringSoon, minDays };
+  }
+  return { status: "valid" as const, alerts: [] as string[], minDays };
+}
 
 interface Vehicle {
   id: number;
@@ -51,25 +84,48 @@ export default function OwnFleetVehiclesPage() {
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'MAINTENANCE' | 'DOCS_ALERT'>('ALL');
 
-  const filteredVehicles = vehicles.filter(v => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      v.vehicleNumber?.toLowerCase().includes(q) ||
-      v.code?.toLowerCase().includes(q) ||
-      v.type?.toLowerCase().includes(q) ||
-      v.capacity?.toString().includes(q) ||
-      v.ownerName?.toLowerCase().includes(q) ||
-      v.rcNumber?.toLowerCase().includes(q) ||
-      v.status?.toLowerCase().includes(q)
-    );
-  });
+  const metrics = useMemo(() => {
+    let active = 0;
+    let maintenance = 0;
+    let docsAlert = 0;
+    vehicles.forEach(v => {
+      if (v.status === 'Active') active++;
+      if (v.status === 'Maintenance') maintenance++;
+      const comp = getVehicleCompliance(v);
+      if (comp.status === 'expired' || comp.status === 'expiring') docsAlert++;
+    });
+    return { total: vehicles.length, active, maintenance, docsAlert };
+  }, [vehicles]);
+
+  const filteredVehicles = useMemo(() => {
+    return vehicles.filter(v => {
+      if (statusFilter === 'ACTIVE' && v.status !== 'Active') return false;
+      if (statusFilter === 'MAINTENANCE' && v.status !== 'Maintenance') return false;
+      if (statusFilter === 'DOCS_ALERT') {
+        const comp = getVehicleCompliance(v);
+        if (comp.status !== 'expired' && comp.status !== 'expiring') return false;
+      }
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        v.vehicleNumber?.toLowerCase().includes(q) ||
+        v.code?.toLowerCase().includes(q) ||
+        v.type?.toLowerCase().includes(q) ||
+        v.capacity?.toString().includes(q) ||
+        v.ownerName?.toLowerCase().includes(q) ||
+        v.rcNumber?.toLowerCase().includes(q) ||
+        v.status?.toLowerCase().includes(q)
+      );
+    });
+  }, [vehicles, statusFilter, searchQuery]);
 
   const loadData = async () => {
+    setIsLoading(true);
     try {
       const vehData = await fetchApi("/Vehicles?isOwnFleet=true");
-      setVehicles(vehData);
+      setVehicles(Array.isArray(vehData) ? vehData : []);
     } catch (error) {
       console.error("Failed to fetch data:", error);
     } finally {
@@ -158,13 +214,84 @@ export default function OwnFleetVehiclesPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Own Fleet Vehicles</h1>
           <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">Manage company-owned fleet inventory, capacity, and compliance.</p>
         </div>
-        <button 
-          onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 text-sm sm:text-base self-start sm:self-auto"
-        >
-          <Plus className="w-5 h-5" />
-          Add Vehicle
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          <button
+            onClick={loadData}
+            title="Refresh Fleet"
+            className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-xs"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+          <button 
+            onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 text-sm sm:text-base"
+          >
+            <Plus className="w-5 h-5" />
+            Add Vehicle
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Total Own Fleet</span>
+            <Truck className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-2xl font-black text-slate-900">{metrics.total}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Company owned trucks</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Active & Ready</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-2xl font-black text-emerald-600">{metrics.active}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Available for dispatch</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Maintenance</span>
+            <Wrench className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-black text-amber-600">{metrics.maintenance}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">In workshop / service</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Doc Compliance Alerts</span>
+            <ShieldAlert className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="text-2xl font-black text-rose-600">{metrics.docsAlert}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Expired or expiring ≤ 30d</div>
+        </div>
+      </div>
+
+      {/* Compliance & Status Filter Chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
+        {[
+          { key: 'ALL', label: `All Fleet (${metrics.total})` },
+          { key: 'ACTIVE', label: `Active (${metrics.active})` },
+          { key: 'DOCS_ALERT', label: `Expiring / Expired Docs (${metrics.docsAlert})` },
+          { key: 'MAINTENANCE', label: `Maintenance (${metrics.maintenance})` },
+        ].map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setStatusFilter(tab.key as any)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              statusFilter === tab.key
+                ? tab.key === 'DOCS_ALERT'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-slate-900 text-white shadow-xs'
+                : tab.key === 'DOCS_ALERT' && metrics.docsAlert > 0
+                  ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Search & Toolbar */}
@@ -235,27 +362,50 @@ export default function OwnFleetVehiclesPage() {
         </div>
       ) : viewMode === 'list' ? (
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/50 overflow-hidden">
-          <ProtoTable headers={["CODE", "REG. NUMBER", "TYPE", "CAPACITY", "OWNER", "STATUS", "ACTIONS"]}>
-            {filteredVehicles.map((v) => (
-              <tr key={v.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(v)}>
-                <Td className="font-mono text-[12px]">{v.code || "—"}</Td>
-                <Td className="font-mono font-semibold">{v.vehicleNumber}</Td>
-                <Td>{v.type}</Td>
-                <Td>{v.capacity} Tons</Td>
-                <Td className="text-[12px]">{v.ownerName || "Own Fleet"}</Td>
-                <Td>
-                  {v.status === 'Active' ? <span className="px-2 py-1 bg-green-50 text-green-700 text-xs font-bold rounded">Active</span> : <span className="px-2 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded">{v.status || "Draft"}</span>}
-                </Td>
-                <Td>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
-                    className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    Delete
-                  </button>
-                </Td>
-              </tr>
-            ))}
+          <ProtoTable headers={["CODE", "REG. NUMBER", "TYPE & CAP", "DOC COMPLIANCE", "OWNER", "STATUS", "ACTIONS"]}>
+            {filteredVehicles.map((v) => {
+              const comp = getVehicleCompliance(v);
+              return (
+                <tr key={v.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(v)}>
+                  <Td className="font-mono text-[12px]">{v.code || "—"}</Td>
+                  <Td>
+                    <div className="font-mono font-bold text-slate-900">{v.vehicleNumber}</div>
+                    {v.rcNumber && <div className="text-[10px] font-mono text-slate-400">RC: {v.rcNumber}</div>}
+                  </Td>
+                  <Td>
+                    <div className="text-xs font-semibold text-slate-800">{v.type}</div>
+                    <div className="text-[11px] text-slate-500">{v.capacity} Tons</div>
+                  </Td>
+                  <Td>
+                    {comp.status === 'expired' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        <AlertTriangle className="w-3 h-3" /> {comp.alerts[0]}
+                      </span>
+                    ) : comp.status === 'expiring' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        <AlertTriangle className="w-3 h-3" /> {comp.alerts[0]}
+                      </span>
+                    ) : comp.status === 'valid' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 className="w-3 h-3" /> Compliant
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Dates not set</span>
+                    )}
+                  </Td>
+                  <Td className="text-[12px]">{v.ownerName || "Own Fleet"}</Td>
+                  <Td>{getStatusBadge(v.status)}</Td>
+                  <Td>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
+                      className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      Delete
+                    </button>
+                  </Td>
+                </tr>
+              );
+            })}
           </ProtoTable>
         </div>
       ) : (

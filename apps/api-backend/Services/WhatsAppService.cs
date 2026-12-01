@@ -124,20 +124,63 @@ namespace api_backend.Services
                     errorMessage = ex.Message;
                 }
             }
-            // 2. Direct Delivery via Meta WhatsApp Cloud API (Fallback)
+            // 2. Direct Delivery via Meta WhatsApp Cloud API (Template-first so cold outbound works outside 24h window)
             else if (!string.IsNullOrEmpty(accessToken) && !string.IsNullOrEmpty(phoneNumberId))
             {
                 try
                 {
                     var apiUrl = $"https://graph.facebook.com/v18.0/{phoneNumberId}/messages";
-                    var payload = new
+                    var templateName = Environment.GetEnvironmentVariable("WHATSAPP_TEMPLATE_NAME")
+                        ?? _configuration["WhatsApp:TemplateName"]
+                        ?? "logipulse_dispatch_alert";
+                    var templateLang = Environment.GetEnvironmentVariable("WHATSAPP_TEMPLATE_LANG")
+                        ?? _configuration["WhatsApp:TemplateLanguage"]
+                        ?? "en";
+
+                    object payload;
+                    if (!string.IsNullOrWhiteSpace(templateName))
                     {
-                        messaging_product = "whatsapp",
-                        recipient_type = "individual",
-                        to = normalizedPhone,
-                        type = "text",
-                        text = new { preview_url = true, body = request.Message }
-                    };
+                        var recipientParam = SanitizeTemplateParam(request.RecipientName ?? "Partner", 120);
+                        var subjectParam = SanitizeTemplateParam(MapTemplateSubject(request.TemplateName), 120);
+                        var messageParam = SanitizeTemplateParam(request.Message, 900);
+
+                        payload = new
+                        {
+                            messaging_product = "whatsapp",
+                            recipient_type = "individual",
+                            to = normalizedPhone,
+                            type = "template",
+                            template = new
+                            {
+                                name = templateName,
+                                language = new { code = templateLang },
+                                components = new object[]
+                                {
+                                    new
+                                    {
+                                        type = "body",
+                                        parameters = new object[]
+                                        {
+                                            new { type = "text", text = recipientParam },
+                                            new { type = "text", text = subjectParam },
+                                            new { type = "text", text = messageParam }
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                    }
+                    else
+                    {
+                        payload = new
+                        {
+                            messaging_product = "whatsapp",
+                            recipient_type = "individual",
+                            to = normalizedPhone,
+                            type = "text",
+                            text = new { preview_url = true, body = request.Message }
+                        };
+                    }
 
                     var requestMessage = new HttpRequestMessage(HttpMethod.Post, apiUrl);
                     requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -160,6 +203,18 @@ namespace api_backend.Services
                         _logger.LogWarning("Meta WhatsApp API error: {Response}", responseBody);
                         status = "Failed";
                         errorMessage = responseBody;
+                        try
+                        {
+                            using var errDoc = JsonDocument.Parse(responseBody);
+                            if (errDoc.RootElement.TryGetProperty("error", out var errObj))
+                            {
+                                var msg = errObj.TryGetProperty("message", out var m) ? m.GetString() : responseBody;
+                                var code = errObj.TryGetProperty("code", out var c) ? c.ToString() : "";
+                                var detail = errObj.TryGetProperty("error_data", out var ed) && ed.TryGetProperty("details", out var d) ? d.GetString() : null;
+                                errorMessage = $"Meta API{(string.IsNullOrEmpty(code) ? "" : $" (#{code})")}: {msg}{(string.IsNullOrEmpty(detail) ? "" : $" — {detail}")}";
+                            }
+                        }
+                        catch { /* keep raw responseBody */ }
                     }
                 }
                 catch (Exception ex)
@@ -562,6 +617,36 @@ namespace api_backend.Services
             return Environment.GetEnvironmentVariable("FRONTEND_BASE_URL")
                 ?? _configuration["AppSettings:FrontendBaseUrl"]
                 ?? "https://tms-saas-product.vercel.app";
+        }
+
+        private static string SanitizeTemplateParam(string? value, int maxLen = 900)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "Operations Update";
+            // Meta WhatsApp Cloud API rejects \n, \r, \t, and >=4 consecutive spaces inside template parameters
+            var noBreaks = Regex.Replace(value, @"[\r\n\t]+", " | ");
+            var singleSpaced = Regex.Replace(noBreaks, @"\s{2,}", " ").Trim();
+            if (string.IsNullOrWhiteSpace(singleSpaced)) return "Operations Update";
+            return singleSpaced.Length > maxLen ? singleSpaced.Substring(0, maxLen - 3) + "..." : singleSpaced;
+        }
+
+        private static string MapTemplateSubject(string? templateKey)
+        {
+            return (templateKey ?? "custom").ToLowerInvariant() switch
+            {
+                "trip_assigned" => "Trip Assignment & GPS Link",
+                "trip_started" => "Trip Dispatched & Live Tracking",
+                "delivery_confirm" => "Consignment Delivery Confirmation",
+                "advance_disbursed" => "Trip Advance Payment Disbursed",
+                "settlement_remittance" => "Final Freight Settlement Receipt",
+                "pod_reminder" => "Proof of Delivery (POD) Upload Link",
+                "rfq_broadcast" => "Transport RFQ Bid Invitation",
+                "sales_quotation" => "Freight Sales Quotation",
+                "booking_confirmed" => "Trip Booking Confirmed",
+                "invoice_generated" => "Tax Invoice Generated",
+                "trip_checkin" => "Live Trip Check-In",
+                "route_deviation_warning" => "Urgent Route Deviation Alert",
+                _ => "LogiPulse Logistics Notification"
+            };
         }
     }
 }

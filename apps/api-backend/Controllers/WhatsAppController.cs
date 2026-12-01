@@ -117,12 +117,56 @@ namespace api_backend.Controllers
             return Forbid();
         }
 
-        // POST: api/WhatsApp/webhook (Incoming events)
+        // POST: api/WhatsApp/webhook (Incoming delivery status & message events)
         [HttpPost("webhook")]
         [AllowAnonymous]
-        public IActionResult HandleWebhook([FromBody] object payload)
+        public async Task<IActionResult> HandleWebhook([FromBody] System.Text.Json.JsonElement payload)
         {
-            // Acknowledge Meta webhook quickly with 200 OK
+            try
+            {
+                if (payload.TryGetProperty("entry", out var entries) && entries.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var entry in entries.EnumerateArray())
+                    {
+                        if (!entry.TryGetProperty("changes", out var changes)) continue;
+                        foreach (var change in changes.EnumerateArray())
+                        {
+                            if (!change.TryGetProperty("value", out var val)) continue;
+                            if (!val.TryGetProperty("statuses", out var statuses)) continue;
+
+                            foreach (var st in statuses.EnumerateArray())
+                            {
+                                var msgId = st.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                                var waStatus = st.TryGetProperty("status", out var stEl) ? stEl.GetString() : null;
+                                if (string.IsNullOrEmpty(msgId) || string.IsNullOrEmpty(waStatus)) continue;
+
+                                var log = await _context.WhatsAppLogs
+                                    .IgnoreQueryFilters()
+                                    .FirstOrDefaultAsync(w => w.ExternalMessageId == msgId);
+
+                                if (log != null)
+                                {
+                                    if (waStatus == "failed")
+                                    {
+                                        log.Status = "Failed";
+                                        await _context.SaveChangesAsync();
+                                    }
+                                    else if (waStatus == "delivered" || waStatus == "read")
+                                    {
+                                        log.Status = "Delivered";
+                                        await _context.SaveChangesAsync();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Always return 200 OK to Meta webhooks to avoid retry storms
+            }
+
             return Ok(new { status = "received" });
         }
     }

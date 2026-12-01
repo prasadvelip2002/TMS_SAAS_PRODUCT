@@ -182,19 +182,24 @@ export default function NotificationsPage() {
         message: messageBody
       });
 
-      if (openWebFallback || res.shareUrl) {
+      const isSimulated = !res?.externalMessageId || res.externalMessageId.startsWith("sim_");
+      if (openWebFallback && res?.shareUrl) {
+        window.open(res.shareUrl, "_blank");
+      } else if (isSimulated && res?.shareUrl && !statusInfo?.isLiveConfigured) {
         window.open(res.shareUrl, "_blank");
       }
 
       setFeedback({ 
         type: "success", 
-        text: `Message queued successfully! (Status: ${res.status || 'Delivered'})` 
+        text: openWebFallback
+          ? `Logged & opened WhatsApp Web for +${res?.log?.phoneNumber || recipientPhone}.`
+          : `Sent directly via ${statusInfo?.provider || "WhatsApp Business API"}! (${res?.status || 'Delivered'}${res?.externalMessageId ? ` · ID: ${res.externalMessageId.slice(0, 18)}...` : ""})`
       });
 
       setTimeout(() => {
         setIsComposerOpen(false);
         loadData();
-      }, 1200);
+      }, 1400);
     } catch (err: any) {
       setFeedback({ 
         type: "error", 
@@ -292,10 +297,13 @@ export default function NotificationsPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Delivered & Read</p>
           <p className="mt-2 text-xl sm:text-2xl font-bold text-emerald-600">
-            {statusInfo?.totalDelivered ?? Math.max(0, whatsAppLogs.length - 1)}
+            {statusInfo?.totalDelivered ?? whatsAppLogs.filter(l => l.status === "Delivered").length}
           </p>
           <p className="mt-2 text-xs text-slate-500 flex items-center gap-1">
-            <CheckCheck className="w-3.5 h-3.5 text-emerald-500" /> 99.4% Delivery Success
+            <CheckCheck className="w-3.5 h-3.5 text-emerald-500" />{" "}
+            {statusInfo?.totalSent > 0
+              ? `${Math.round(((statusInfo.totalDelivered || 0) / statusInfo.totalSent) * 100)}% Delivery Rate`
+              : "Direct Cloud API"}
           </p>
         </div>
 

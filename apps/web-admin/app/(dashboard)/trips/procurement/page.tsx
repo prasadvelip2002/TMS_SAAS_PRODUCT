@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { fetchApi } from "@/lib/api";
 import { ProtoTable, Td, Badge } from "@/components/PrototypeUI";
-import { Loader2, Send, CheckCircle, Truck, DollarSign, X, Search, Grid, List, MapPin, Activity, FileText, Calendar, Clock, MessageCircle } from "lucide-react";
+import { Loader2, Send, CheckCircle, Truck, DollarSign, X, Search, Grid, List, MapPin, Activity, FileText, Calendar, Clock, MessageCircle, RefreshCw, TrendingUp, Award, ArrowRight } from "lucide-react";
+import Link from "next/link";
 import { formatTime12H } from "@/lib/utils";
 
 export default function ProcurementDashboard() {
@@ -25,6 +26,7 @@ export default function ProcurementDashboard() {
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [expandedBidId, setExpandedBidId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [rfqFilter, setRfqFilter] = useState<"ALL" | "Pending" | "Sent" | "QuotationReceived" | "Approved">("ALL");
 
   useEffect(() => {
     loadData();
@@ -136,22 +138,55 @@ export default function ProcurementDashboard() {
     }
   };
 
-  const filteredIndents = indents.filter((indent) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      `ind-${1000 + indent.id}`.toLowerCase().includes(q) ||
-      indent.id.toString().includes(q) ||
-      indent.customer?.name?.toLowerCase().includes(q) ||
-      indent.source?.toLowerCase().includes(q) ||
-      indent.destination?.toLowerCase().includes(q) ||
-      indent.warehouseLocation?.toLowerCase().includes(q) ||
-      indent.material?.toLowerCase().includes(q) ||
-      indent.vehicleType?.toLowerCase().includes(q) ||
-      indent.status?.toLowerCase().includes(q) ||
-      indent.rfqStatus?.toLowerCase().includes(q)
-    );
-  });
+  const rfqCounts = useMemo(() => {
+    let pending = 0;
+    let sent = 0;
+    let received = 0;
+    let approved = 0;
+    indents.forEach((i) => {
+      if (i.rfqStatus === "Pending") pending++;
+      else if (i.rfqStatus === "Sent") sent++;
+      else if (i.rfqStatus === "QuotationReceived") received++;
+      else if (i.rfqStatus === "Approved") approved++;
+    });
+    return { all: indents.length, pending, sent, received, approved };
+  }, [indents]);
+
+  const filteredIndents = useMemo(() => {
+    return indents.filter((indent) => {
+      if (rfqFilter !== "ALL" && indent.rfqStatus !== rfqFilter) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        `ind-${1000 + indent.id}`.toLowerCase().includes(q) ||
+        indent.id.toString().includes(q) ||
+        indent.customer?.name?.toLowerCase().includes(q) ||
+        indent.source?.toLowerCase().includes(q) ||
+        indent.destination?.toLowerCase().includes(q) ||
+        indent.warehouseLocation?.toLowerCase().includes(q) ||
+        indent.material?.toLowerCase().includes(q) ||
+        indent.vehicleType?.toLowerCase().includes(q) ||
+        indent.status?.toLowerCase().includes(q) ||
+        indent.rfqStatus?.toLowerCase().includes(q)
+      );
+    });
+  }, [indents, rfqFilter, searchQuery]);
+
+  const sortedBids = useMemo(() => {
+    return [...bids].sort((a, b) => {
+      const aHasRate = a.status !== "Pending" && a.quotedRate > 0;
+      const bHasRate = b.status !== "Pending" && b.quotedRate > 0;
+      if (aHasRate && !bHasRate) return -1;
+      if (!aHasRate && bHasRate) return 1;
+      if (aHasRate && bHasRate) return a.quotedRate - b.quotedRate;
+      return 0;
+    });
+  }, [bids]);
+
+  const lowestQuotedRate = useMemo(() => {
+    const valid = bids.filter((b) => b.status !== "Pending" && b.quotedRate > 0).map((b) => b.quotedRate);
+    return valid.length > 0 ? Math.min(...valid) : null;
+  }, [bids]);
 
   return (
     <div className="relative min-h-full flex flex-col space-y-4">
@@ -182,11 +217,93 @@ export default function ProcurementDashboard() {
             )}
           </div>
           
+          <button 
+            onClick={loadData}
+            title="Refresh Procurement Queue"
+            className="p-2.5 bg-white border border-slate-200 rounded-[12px] text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-sm"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+
           <div className="flex bg-white border border-slate-200 rounded-[12px] p-1 shadow-sm shrink-0">
             <button onClick={() => setViewMode('list')} className={`p-1.5 rounded-[8px] transition-colors ${viewMode === 'list' ? 'bg-slate-100 text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-800'}`}><List className="w-4 h-4" /></button>
             <button onClick={() => setViewMode('grid')} className={`p-1.5 rounded-[8px] transition-colors ${viewMode === 'grid' ? 'bg-slate-100 text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-800'}`}><Grid className="w-4 h-4" /></button>
           </div>
         </div>
+      </div>
+
+      {/* STATUS FILTER CHIPS */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 shrink-0 scrollbar-none">
+        <button
+          onClick={() => setRfqFilter("ALL")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+            rfqFilter === "ALL"
+              ? "bg-slate-900 text-white shadow-sm"
+              : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+          }`}
+        >
+          All RFQs
+          <span className={`px-1.5 py-0.2 rounded-full text-[11px] ${rfqFilter === "ALL" ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-600"}`}>
+            {rfqCounts.all}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setRfqFilter("Pending")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+            rfqFilter === "Pending"
+              ? "bg-slate-700 text-white shadow-sm"
+              : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+          }`}
+        >
+          Pending Broadcast
+          <span className={`px-1.5 py-0.2 rounded-full text-[11px] ${rfqFilter === "Pending" ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-600"}`}>
+            {rfqCounts.pending}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setRfqFilter("Sent")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+            rfqFilter === "Sent"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white text-blue-700 hover:bg-blue-50 border border-blue-200"
+          }`}
+        >
+          Awaiting Quotes
+          <span className={`px-1.5 py-0.2 rounded-full text-[11px] ${rfqFilter === "Sent" ? "bg-blue-700 text-white" : "bg-blue-100 text-blue-800"}`}>
+            {rfqCounts.sent}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setRfqFilter("QuotationReceived")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+            rfqFilter === "QuotationReceived"
+              ? "bg-amber-500 text-white shadow-sm shadow-amber-500/20"
+              : "bg-white text-amber-700 hover:bg-amber-50 border border-amber-200"
+          }`}
+        >
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          Bids Received
+          <span className={`px-1.5 py-0.2 rounded-full text-[11px] ${rfqFilter === "QuotationReceived" ? "bg-amber-600 text-white" : "bg-amber-100 text-amber-800"}`}>
+            {rfqCounts.received}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setRfqFilter("Approved")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+            rfqFilter === "Approved"
+              ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
+              : "bg-white text-emerald-700 hover:bg-emerald-50 border border-emerald-200"
+          }`}
+        >
+          Supplier Shortlisted
+          <span className={`px-1.5 py-0.2 rounded-full text-[11px] ${rfqFilter === "Approved" ? "bg-emerald-700 text-white" : "bg-emerald-100 text-emerald-800"}`}>
+            {rfqCounts.approved}
+          </span>
+        </button>
       </div>
 
       {viewMode === 'list' ? (
@@ -290,12 +407,20 @@ export default function ProcurementDashboard() {
                           </button>
                         )}
                         {indent.rfqStatus === "Approved" && (
-                          <button 
-                            onClick={() => openBidsPanel(indent)}
-                            className="bg-slate-100 text-slate-600 border border-slate-200 px-3 py-1.5 rounded-xl text-[12px] font-bold hover:bg-slate-200 transition-colors flex items-center gap-1.5"
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" /> View Approved Bid
-                          </button>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button 
+                              onClick={() => openBidsPanel(indent)}
+                              className="bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-xl text-[12px] font-bold hover:bg-slate-200 transition-colors flex items-center gap-1.5"
+                            >
+                              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" /> Approved Bid
+                            </button>
+                            <Link
+                              href={`/trips/assignment?indentId=${indent.id}`}
+                              className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors flex items-center gap-1"
+                            >
+                              Assign Truck <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          </div>
                         )}
                       </div>
                     </Td>
@@ -622,11 +747,36 @@ export default function ProcurementDashboard() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {bids.map(bid => (
-                <div key={bid.id} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
+              {selectedIndent?.customerRate > 0 && (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs">
+                  <span className="font-bold text-blue-900 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-blue-600" />
+                    Customer Target Rate:
+                  </span>
+                  <span className="font-black text-blue-700 text-sm">
+                    ₹{Number(selectedIndent.customerRate).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+
+              {sortedBids.map(bid => {
+                const isL1 = lowestQuotedRate !== null && bid.quotedRate === lowestQuotedRate && bid.status !== "Pending";
+                const customerTarget = Number(selectedIndent?.customerRate || 0);
+                const margin = customerTarget > 0 && bid.quotedRate > 0 ? customerTarget - bid.quotedRate : null;
+                const marginPct = margin !== null && customerTarget > 0 ? ((margin / customerTarget) * 100).toFixed(1) : null;
+
+                return (
+                <div key={bid.id} className={`bg-white border rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow ${isL1 ? 'border-emerald-300 ring-1 ring-emerald-200' : 'border-slate-200'}`}>
                   <div className="flex justify-between items-start mb-3">
                     <div>
-                      <h4 className="font-bold text-slate-800 text-[15px]">{bid.vendor?.name}</h4>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-slate-800 text-[15px]">{bid.vendor?.name}</h4>
+                        {isL1 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            <Award className="w-3 h-3 text-emerald-600" /> L1 Lowest Bid
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[12px] font-medium text-slate-500 flex items-center gap-1.5 mt-1">
                         <Truck className="w-3.5 h-3.5 text-slate-400" /> {bid.proposedVehicleType || "Vehicle TBD"}
                       </div>
@@ -637,16 +787,21 @@ export default function ProcurementDashboard() {
                   </div>
                   {bid.status !== "Pending" ? (
                     <div className="mt-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
-                      <div className="flex justify-between items-center mb-3">
+                      <div className="flex justify-between items-center mb-3 gap-2">
                         <div>
                           <div className="text-[11px] uppercase font-bold text-slate-400 mb-0.5 tracking-wider">Quoted Rate</div>
                           <div className="text-xl font-black text-slate-800">₹{bid.quotedRate?.toLocaleString('en-IN')}</div>
+                          {margin !== null && (
+                            <div className={`text-[11px] font-bold mt-0.5 ${margin >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                              Est. Margin: ₹{margin.toLocaleString('en-IN')} ({marginPct}%)
+                            </div>
+                          )}
                         </div>
                         
                         {bid.status === "QuotationReceived" && (
                           <button 
                             onClick={() => handleApproveBid(bid.id)}
-                            className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-xl text-[13px] font-bold shadow-sm shadow-green-600/20 transition-all"
+                            className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-xl text-[13px] font-bold shadow-sm shadow-green-600/20 transition-all shrink-0"
                           >
                             Shortlist Supplier
                           </button>
@@ -727,7 +882,8 @@ export default function ProcurementDashboard() {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
               
               {bids.length === 0 && (
                 <div className="text-center p-10 text-slate-400 text-[14px] font-medium">No RFQs sent for this indent yet.</div>

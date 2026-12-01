@@ -35,6 +35,9 @@ namespace api_backend.Controllers
                 .AsNoTracking()
                 .Include(t => t.Indent)
                     .ThenInclude(i => i.Customer)
+                .Include(t => t.Indent)
+                    .ThenInclude(i => i.Branch)
+                .Include(t => t.Branch)
                 .Include(t => t.Vendor)
                 .Include(t => t.Vehicle)
                 .Include(t => t.AdditionalCharges)
@@ -206,8 +209,12 @@ namespace api_backend.Controllers
 
                 return new
                 {
+                    Id = t.Id,
                     TripId = "TRP-" + (1000 + t.Id),
                     Date = t.CreatedAt,
+                    BranchId = t.BranchId ?? t.Indent?.BranchId,
+                    BranchName = t.Branch?.Name ?? t.Indent?.Branch?.Name ?? "Head Office",
+                    CustomerId = t.Indent?.CustomerId,
                     CustomerName = t.Indent != null && t.Indent.Customer != null ? t.Indent.Customer.Name : "N/A",
                     Source = t.Indent != null ? t.Indent.Source : "N/A",
                     WarehouseLocation = t.Indent != null ? t.Indent.WarehouseLocation : null,

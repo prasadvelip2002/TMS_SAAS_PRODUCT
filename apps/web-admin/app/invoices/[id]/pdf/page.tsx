@@ -33,8 +33,14 @@ export default function InvoicePDF() {
 
       {/* Action Bar (Hidden when printing) */}
       <div className="max-w-[210mm] mx-auto mb-4 flex justify-end gap-3 print:hidden">
-        {invoice.status === "Unpaid" && (
-          <Badge>Pending Payment</Badge>
+        {invoice.status === "Unpaid" ? (
+          <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center">
+            Pending Payment
+          </span>
+        ) : (
+          <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+            <CheckCircle className="w-3.5 h-3.5" /> Paid & Settled
+          </span>
         )}
         <button
           onClick={() => window.print()}

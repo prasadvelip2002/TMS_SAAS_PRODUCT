@@ -136,12 +136,13 @@ namespace api_backend.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> GetTripByPODToken(string token)
         {
+            var isNumeric = int.TryParse(token, out int tid);
             var trip = await _context.Trips
                 .IgnoreQueryFilters()
                 .Include(t => t.Indent)
                 .ThenInclude(i => i.Customer)
                 .Include(t => t.Vehicle)
-                .FirstOrDefaultAsync(t => t.PODMagicLinkToken == token);
+                .FirstOrDefaultAsync(t => t.PODMagicLinkToken == token || (isNumeric && t.Id == tid));
 
             if (trip == null) return NotFound("Invalid or expired POD link.");
 
@@ -161,7 +162,9 @@ namespace api_backend.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> SubmitPOD(string token, [FromBody] SubmitPODRequest request)
         {
-            var trip = await _context.Trips.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.PODMagicLinkToken == token);
+            var isNumeric = int.TryParse(token, out int tid);
+            var trip = await _context.Trips.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(t => t.PODMagicLinkToken == token || (isNumeric && t.Id == tid));
             if (trip == null) return NotFound("Invalid token.");
 
             // Create Document record

@@ -22,8 +22,12 @@ import {
   ArrowUpRight,
   FileText,
   Eye,
-  Info
+  Info,
+  MapPin,
+  RefreshCw,
+  Building2
 } from "lucide-react";
+import Link from "next/link";
 
 function PremiumKpiCard({ title, value, subtext, trend, icon: Icon, colorClass }: any) {
   return (
@@ -48,7 +52,7 @@ function PremiumKpiCard({ title, value, subtext, trend, icon: Icon, colorClass }
 export default function ReportsPage() {
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'trips' | 'customers' | 'vendors'>('trips');
+  const [activeTab, setActiveTab] = useState<'trips' | 'customers' | 'vendors' | 'routes'>('trips');
   
   // Expenses Modal
   const [selectedTripForExpenses, setSelectedTripForExpenses] = useState<any | null>(null);
@@ -58,13 +62,28 @@ export default function ReportsPage() {
   const [dateFilter, setDateFilter] = useState("all"); // all, this_month, last_month, last_30, last_90
   const [statusFilter, setStatusFilter] = useState("all");
   const [billingFilter, setBillingFilter] = useState("all"); // all, billed, unbilled
+  const [fleetFilter, setFleetFilter] = useState("all"); // all, own, vendor
+  const [branchFilter, setBranchFilter] = useState("all");
 
-  useEffect(() => {
+  const loadReports = () => {
+    setLoading(true);
     fetchApi("/Reports/trips")
       .then(data => setReports(Array.isArray(data) ? data : []))
       .catch(err => console.error("Failed to load reports", err))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadReports();
   }, []);
+
+  const availableBranches = useMemo(() => {
+    const names = new Set<string>();
+    reports.forEach(r => {
+      if (r.branchName) names.add(r.branchName);
+    });
+    return Array.from(names).sort();
+  }, [reports]);
 
   // Filter Logic
   const filteredReports = useMemo(() => {
@@ -104,6 +123,17 @@ export default function ReportsPage() {
         if (billingFilter === "unbilled" && r.isBilled) return false;
       }
 
+      // 3b. Fleet Type Filter
+      if (fleetFilter !== "all") {
+        if (fleetFilter === "own" && !r.isOwnFleet) return false;
+        if (fleetFilter === "vendor" && r.isOwnFleet) return false;
+      }
+
+      // 3c. Branch Filter
+      if (branchFilter !== "all") {
+        if ((r.branchName || "Head Office") !== branchFilter) return false;
+      }
+
       // 4. Date Range Filter
       if (dateFilter !== "all") {
         const tripDate = new Date(r.date);
@@ -124,7 +154,7 @@ export default function ReportsPage() {
 
       return true;
     });
-  }, [reports, searchQuery, statusFilter, billingFilter, dateFilter]);
+  }, [reports, searchQuery, statusFilter, billingFilter, fleetFilter, branchFilter, dateFilter]);
 
   // Aggregate Totals
   const totals = useMemo(() => {
@@ -148,6 +178,7 @@ export default function ReportsPage() {
       const cust = r.customerName || "Unknown Customer";
       if (!map[cust]) {
         map[cust] = {
+          customerId: r.customerId || null,
           name: cust,
           tripCount: 0,
           revenue: 0,
@@ -199,10 +230,39 @@ export default function ReportsPage() {
     return Object.values(map).sort((a: any, b: any) => b.totalCost - a.totalCost);
   }, [filteredReports]);
 
+  // Route Corridors P&L Summary
+  const routeSummary = useMemo(() => {
+    const map: Record<string, any> = {};
+    filteredReports.forEach(r => {
+      const src = (r.source || "Unknown").trim();
+      const dst = (r.destination || "Unknown").trim();
+      const laneKey = `${src} → ${dst}`;
+      if (!map[laneKey]) {
+        map[laneKey] = {
+          lane: laneKey,
+          source: src,
+          destination: dst,
+          tripCount: 0,
+          revenue: 0,
+          cost: 0,
+          margin: 0,
+          totalWeight: 0,
+        };
+      }
+      map[laneKey].tripCount += 1;
+      map[laneKey].revenue += Number(r.customerRate) || 0;
+      map[laneKey].cost += Number(r.totalCost) || 0;
+      map[laneKey].margin += Number(r.margin) || 0;
+      map[laneKey].totalWeight += Number(r.weight) || 0;
+    });
+
+    return Object.values(map).sort((a: any, b: any) => b.margin - a.margin);
+  }, [filteredReports]);
+
   // CSV Export - Now accurately downloads filtered selection
   const downloadCSV = () => {
     if (activeTab === 'trips') {
-      const headers = ["Trip ID", "Date", "Customer", "Pricing Model", "Route", "Material", "Weight (Tons)", "Carrier / Vendor", "Fleet Type", "Vehicle", "Status", "Billed", "Invoice #", "Customer Selling Price (₹)", "Supplier Cost (₹)", "Fuel (₹)", "Toll (₹)", "Extra & Operating Expenses (₹)", "Total Direct Cost (₹)", "Net Gross Margin (₹)", "Margin %", "Sales Agreed Margin (₹)"];
+      const headers = ["Trip ID", "Date", "Branch", "Customer", "Pricing Model", "Route", "Material", "Weight (Tons)", "Carrier / Vendor", "Fleet Type", "Vehicle", "Status", "Billed", "Invoice #", "Customer Selling Price (₹)", "Supplier Cost (₹)", "Fuel (₹)", "Toll (₹)", "Extra & Operating Expenses (₹)", "Total Direct Cost (₹)", "Net Gross Margin (₹)", "Margin %", "Sales Agreed Margin (₹)"];
       const rows = filteredReports.map(r => {
         const routeStr = r.warehouseLocation 
           ? `${r.source} -> ${r.warehouseLocation} (Hub) -> ${r.destination}`
@@ -211,6 +271,7 @@ export default function ReportsPage() {
         return [
           r.tripId,
           new Date(r.date).toLocaleDateString(),
+          `"${(r.branchName || 'Head Office').replace(/"/g, '""')}"`,
           `"${(r.customerName || '').replace(/"/g, '""')}"`,
           r.pricingModel || "Spot",
           `"${routeStr.replace(/"/g, '""')}"`,
@@ -266,6 +327,29 @@ export default function ReportsPage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+    } else if (activeTab === 'routes') {
+      const headers = ["Route Corridor", "Total Trips", "Total Weight (Tons)", "Gross Revenue (₹)", "Direct Costs (₹)", "Net Margin (₹)", "Margin %"];
+      const rows = routeSummary.map((rt: any) => {
+        const marginPct = rt.revenue > 0 ? ((rt.margin / rt.revenue) * 100).toFixed(1) + "%" : "0%";
+        return [
+          `"${(rt.lane || '').replace(/"/g, '""')}"`,
+          rt.tripCount,
+          rt.totalWeight,
+          rt.revenue,
+          rt.cost,
+          rt.margin,
+          marginPct
+        ].join(",");
+      });
+
+      const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `route_corridor_pnl_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     } else {
       const headers = ["Vendor / Fleet Name", "Trips Handled", "Total Freight Cost (₹)", "Fuel & Toll Expenses (₹)", "Settled Trips", "Pending Settlement"];
       const rows = vendorSummary.map((v: any) => [
@@ -288,13 +372,15 @@ export default function ReportsPage() {
     }
   };
 
-  const hasActiveFilters = searchQuery !== "" || dateFilter !== "all" || statusFilter !== "all" || billingFilter !== "all";
+  const hasActiveFilters = searchQuery !== "" || dateFilter !== "all" || statusFilter !== "all" || billingFilter !== "all" || fleetFilter !== "all" || branchFilter !== "all";
 
   const clearFilters = () => {
     setSearchQuery("");
     setDateFilter("all");
     setStatusFilter("all");
     setBillingFilter("all");
+    setFleetFilter("all");
+    setBranchFilter("all");
   };
 
   return (
@@ -311,14 +397,22 @@ export default function ReportsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={loadReports}
+            title="Refresh Reports"
+            className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-xs"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+
           <button 
             onClick={downloadCSV}
             disabled={filteredReports.length === 0}
             className="w-full sm:w-auto justify-center bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-xs flex items-center gap-2 shadow-sm disabled:opacity-50"
           >
             <Download className="w-4 h-4 shrink-0" /> 
-            <span className="truncate">Export Filtered CSV ({activeTab === 'trips' ? filteredReports.length : activeTab === 'customers' ? customerSummary.length : vendorSummary.length})</span>
+            <span className="truncate">Export Filtered CSV ({activeTab === 'trips' ? filteredReports.length : activeTab === 'customers' ? customerSummary.length : activeTab === 'routes' ? routeSummary.length : vendorSummary.length})</span>
           </button>
         </div>
       </div>
@@ -351,11 +445,11 @@ export default function ReportsPage() {
         />
         <PremiumKpiCard 
           title="Net Gross Margin" 
-          value={loading ? "..." : `+₹${totals.margin.toLocaleString('en-IN')}`} 
-          subtext={`+${totals.avgMarginPercent}% Net Rate`}
-          trend="up"
+          value={loading ? "..." : `${totals.margin >= 0 ? '+' : ''}₹${totals.margin.toLocaleString('en-IN')}`} 
+          subtext={`${Number(totals.avgMarginPercent) >= 0 ? '+' : ''}${totals.avgMarginPercent}% Net Rate`}
+          trend={totals.margin >= 0 ? "up" : "down"}
           icon={Receipt}
-          colorClass="from-emerald-500 to-emerald-700"
+          colorClass={totals.margin >= 0 ? "from-emerald-500 to-emerald-700" : "from-rose-500 to-rose-700"}
         />
       </div>
 
@@ -390,6 +484,16 @@ export default function ReportsPage() {
           }`}
         >
           <Truck className="w-4 h-4 shrink-0" /> Vendor Settlements ({vendorSummary.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('routes')}
+          className={`pb-3 px-3 sm:px-4 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-2 shrink-0 transition-all ${
+            activeTab === 'routes'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <MapPin className="w-4 h-4 shrink-0" /> Route Corridors P&L ({routeSummary.length})
         </button>
       </div>
 
@@ -460,6 +564,37 @@ export default function ReportsPage() {
           </select>
         </div>
 
+        {/* Fleet Type Filter */}
+        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 flex-1 sm:flex-initial min-w-[130px]">
+          <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <select 
+            value={fleetFilter} 
+            onChange={(e) => setFleetFilter(e.target.value)}
+            className="bg-transparent outline-none cursor-pointer text-slate-700 w-full"
+          >
+            <option value="all">All Fleets</option>
+            <option value="own">Own Fleet</option>
+            <option value="vendor">3rd Party Vendor</option>
+          </select>
+        </div>
+
+        {/* Branch Filter */}
+        {availableBranches.length > 1 && (
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 flex-1 sm:flex-initial min-w-[130px]">
+            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select 
+              value={branchFilter} 
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="bg-transparent outline-none cursor-pointer text-slate-700 w-full"
+            >
+              <option value="all">All Branches</option>
+              {availableBranches.map(b => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Clear Filters */}
         {hasActiveFilters && (
           <button
@@ -527,9 +662,15 @@ export default function ReportsPage() {
                     <tr key={idx} className="hover:bg-slate-50/80 transition-colors border-b border-slate-100 last:border-0 text-xs">
                       {/* Trip ID & Date */}
                       <Td>
-                        <div className="font-mono font-bold text-slate-900">{r.tripId}</div>
+                        {r.id ? (
+                          <Link href={`/trips/${r.id}/lr`} className="font-mono font-bold text-blue-700 hover:underline">
+                            {r.tripId}
+                          </Link>
+                        ) : (
+                          <div className="font-mono font-bold text-slate-900">{r.tripId}</div>
+                        )}
                         <div className="text-[11px] text-slate-400 mt-0.5">
-                          {new Date(r.date).toLocaleDateString()}
+                          {new Date(r.date).toLocaleDateString()} {r.branchName ? `• ${r.branchName}` : ''}
                         </div>
                       </Td>
 
@@ -796,9 +937,18 @@ export default function ReportsPage() {
                             {c.billedCount} Invoiced
                           </span>
                           {c.unbilledCount > 0 && (
-                            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              {c.unbilledCount} Unbilled
-                            </span>
+                            c.customerId ? (
+                              <Link
+                                href={`/payments/invoices?customerId=${c.customerId}`}
+                                className="text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 transition-colors"
+                              >
+                                {c.unbilledCount} Unbilled →
+                              </Link>
+                            ) : (
+                              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                {c.unbilledCount} Unbilled
+                              </span>
+                            )
                           )}
                         </div>
                       </Td>
@@ -851,15 +1001,84 @@ export default function ReportsPage() {
                     </Td>
                     <Td>
                       {v.pendingSettlementCount > 0 ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs bg-amber-50 text-amber-700 border border-amber-200">
-                          {v.pendingSettlementCount} Pending
-                        </span>
+                        <Link
+                          href="/payments/settlements"
+                          className="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors"
+                        >
+                          {v.pendingSettlementCount} Pending →
+                        </Link>
                       ) : (
                         <span className="text-slate-400 font-semibold text-xs">All Clear</span>
                       )}
                     </Td>
                   </tr>
                 ))
+              )}
+            </ProtoTable>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ROUTE CORRIDORS P&L */}
+      {activeTab === 'routes' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="overflow-x-auto custom-table-scroll touch-scroll">
+            <ProtoTable headers={[
+              "ROUTE CORRIDOR",
+              "TRIP VOLUME",
+              "TONNAGE",
+              "GROSS REVENUE",
+              "DIRECT COSTS",
+              "NET PROFIT MARGIN",
+              "AVG MARGIN %"
+            ]}>
+              {routeSummary.length === 0 ? (
+                <tr>
+                  <Td colSpan={7} className="text-center py-16 text-slate-400">
+                    No route corridor data found for this filter.
+                  </Td>
+                </tr>
+              ) : (
+                routeSummary.map((rt: any, idx: number) => {
+                  const marginPct = rt.revenue > 0 ? ((rt.margin / rt.revenue) * 100).toFixed(1) : "0";
+                  const isProfitable = rt.margin >= 0;
+                  return (
+                    <tr key={idx} className="hover:bg-slate-50/80 transition-colors border-b border-slate-100 last:border-0 text-xs">
+                      <Td className="font-bold text-slate-800 text-sm">
+                        <div className="flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>{rt.source}</span>
+                          <span className="text-slate-300">→</span>
+                          <span>{rt.destination}</span>
+                        </div>
+                      </Td>
+                      <Td className="font-bold text-slate-700">
+                        {rt.tripCount} Trips
+                      </Td>
+                      <Td className="font-medium text-slate-600">
+                        {rt.totalWeight.toLocaleString('en-IN')} Tons
+                      </Td>
+                      <Td className="font-bold text-blue-700 text-sm">
+                        ₹{rt.revenue.toLocaleString('en-IN')}
+                      </Td>
+                      <Td className="font-semibold text-slate-700">
+                        ₹{rt.cost.toLocaleString('en-IN')}
+                      </Td>
+                      <Td className={`font-black text-sm ${isProfitable ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {isProfitable ? '+' : ''}₹{rt.margin.toLocaleString('en-IN')}
+                      </Td>
+                      <Td>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs border ${
+                          isProfitable
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}>
+                          {isProfitable ? '+' : ''}{marginPct}%
+                        </span>
+                      </Td>
+                    </tr>
+                  );
+                })
               )}
             </ProtoTable>
           </div>

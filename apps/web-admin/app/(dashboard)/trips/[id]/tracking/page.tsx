@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from 'next/dynamic';
@@ -22,7 +22,12 @@ import {
   ShieldCheck,
   Gauge,
   Phone,
-  MessageSquare
+  MessageSquare,
+  FileText,
+  Camera,
+  Receipt,
+  User,
+  Package
 } from "lucide-react";
 import { Panel } from "@/components/PrototypeUI";
 import { fetchRoadRoute } from "@/lib/routing";
@@ -48,7 +53,8 @@ export default function TripTrackingPage() {
   const [trailHistory, setTrailHistory] = useState<any[]>([]);
   const [roadRoute, setRoadRoute] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedDriverLink, setCopiedDriverLink] = useState(false);
+  const [copiedCustomerLink, setCopiedCustomerLink] = useState(false);
   const [pollingSim, setPollingSim] = useState(false);
 
   const getDriverTrackingUrl = () => {
@@ -57,6 +63,15 @@ export default function TripTrackingPage() {
       return `${origin}/driver/trip/${tripId}`;
     }
     return `/driver/trip/${tripId}`;
+  };
+
+  const getCustomerTrackingUrl = () => {
+    if (typeof window !== "undefined") {
+      const origin = process.env.NEXT_PUBLIC_APP_URL || window.location.origin;
+      const token = trip?.podMagicLinkToken || tripId;
+      return `${origin}/track/${token}`;
+    }
+    return `/track/${trip?.podMagicLinkToken || tripId}`;
   };
 
   const loadTripData = useCallback(async () => {
@@ -124,8 +139,15 @@ export default function TripTrackingPage() {
   const handleCopyDriverLink = () => {
     const url = getDriverTrackingUrl();
     navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    setCopiedDriverLink(true);
+    setTimeout(() => setCopiedDriverLink(false), 2500);
+  };
+
+  const handleCopyCustomerLink = () => {
+    const url = getCustomerTrackingUrl();
+    navigator.clipboard.writeText(url);
+    setCopiedCustomerLink(true);
+    setTimeout(() => setCopiedCustomerLink(false), 2500);
   };
 
   const handlePollSimTower = async () => {
@@ -162,14 +184,17 @@ export default function TripTrackingPage() {
 
   const isSim = vehicleTelemetry?.trackingType === "SIM_TRACKING";
   const driverLink = getDriverTrackingUrl();
+  const customerLink = getCustomerTrackingUrl();
+  const customerName = trip.indent?.customer?.name || "Customer";
+  const customerPhone = trip.indent?.customer?.phone || "";
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       
       {/* Top Header Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Link href="/trips" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition">
               <ArrowLeft className="w-4 h-4" />
             </Link>
@@ -177,7 +202,7 @@ export default function TripTrackingPage() {
               <span>TRP-{trip.id} Live Fleet Radar</span>
               <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 trip.status === "In_Transit" || trip.status === "Started" ? "bg-emerald-100 text-emerald-800 border border-emerald-300" :
-                trip.status === "Delivered" || trip.status === "Completed" ? "bg-blue-100 text-blue-800 border border-blue-300" :
+                trip.status === "Delivered" || trip.status === "Completed" || trip.status === "Closed" ? "bg-blue-100 text-blue-800 border border-blue-300" :
                 "bg-purple-100 text-purple-800 border border-purple-300"
               }`}>
                 ● {trip.status}
@@ -185,19 +210,41 @@ export default function TripTrackingPage() {
             </h1>
           </div>
           <p className="text-slate-500 text-xs mt-1 pl-8">
-            Vehicle <strong className="text-slate-800">{trip.vehicle?.vehicleNumber || "Assigned Vehicle"}</strong> • Driver <strong className="text-slate-800">{trip.driver?.name || "Assigned Driver"}</strong> ({trip.driver?.phone || "No phone"})
+            Customer <strong className="text-slate-800">{customerName}</strong> • Vehicle <strong className="text-slate-800">{trip.vehicle?.vehicleNumber || "Assigned Vehicle"}</strong> • Driver <strong className="text-slate-800">{trip.driver?.name || "Assigned Driver"}</strong> ({trip.driver?.phone || "No phone"})
           </p>
         </div>
 
-        {/* Quick Driver Link / Sharing Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Quick Sharing & Dispatch Links */}
+        <div className="flex items-center gap-2 flex-wrap pl-8 lg:pl-0">
+          {/* Customer / Consignee Live Tracking */}
+          <button
+            onClick={handleCopyCustomerLink}
+            className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-blue-200 shadow-2xs"
+            title="Copy public live tracking link for customer / consignee"
+          >
+            {copiedCustomerLink ? <Check className="w-3.5 h-3.5 text-blue-600" /> : <Share2 className="w-3.5 h-3.5 text-blue-600" />}
+            <span>{copiedCustomerLink ? "Customer Link Copied!" : "Customer Tracking Link"}</span>
+          </button>
+
+          <a
+            href={customerLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-slate-300 shadow-2xs"
+            title="Open customer live tracking view"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+            <span>Consignee View</span>
+          </a>
+
+          {/* Driver Magic Location Link */}
           <button
             onClick={handleCopyDriverLink}
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-slate-300"
+            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-slate-300 shadow-2xs"
             title="Copy driver tracking link"
           >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedLink ? "Link Copied!" : "Copy Driver Link"}</span>
+            {copiedDriverLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedDriverLink ? "Driver Link Copied!" : "Driver Link"}</span>
           </button>
 
           <a
@@ -207,13 +254,11 @@ export default function TripTrackingPage() {
             className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>Open Driver Phone Console</span>
+            <span>Driver Phone App</span>
           </a>
 
           {trip.driver?.phone && (
             <a
-              // Previous TransitFlow link:
-              // href={`https://wa.me/${trip.driver.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *TransitFlow · Live Location Link*\n\nHello *${trip.driver.name}*,\nPlease open this link on your smartphone to start the trip and share live GPS location with fleet dispatch:\n👉 ${driverLink}`)}`}
               href={`https://wa.me/${trip.driver.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *LogiPulse · Live Location Link*\n\nHello *${trip.driver.name}*,\nPlease open this link on your smartphone to start the trip and share live GPS location with fleet dispatch:\n👉 ${driverLink}`)}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -283,9 +328,14 @@ export default function TripTrackingPage() {
         {/* Right Info Sidebar */}
         <div className="space-y-4">
           
-          {/* Driver & Trip Assignment Card */}
+          {/* Trip & Driver Details Card */}
           <Panel title="Trip & Driver Details" className="shadow-sm border-slate-200">
             <div className="space-y-3 text-xs">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                <span className="text-slate-500 font-medium">Customer</span>
+                <span className="font-bold text-slate-900">{customerName}</span>
+              </div>
+
               <div className="flex justify-between items-center border-b border-slate-100 pb-2">
                 <span className="text-slate-500 font-medium">Route Corridor</span>
                 <span className="font-bold text-slate-800">{trip.indent?.source} ➔ {trip.indent?.destination}</span>
@@ -317,6 +367,64 @@ export default function TripTrackingPage() {
                 <span className="text-slate-500 font-medium">Estimated Arrival</span>
                 <span className="font-bold text-emerald-600">{vehicleTelemetry?.eta || "Calculating..."}</span>
               </div>
+            </div>
+          </Panel>
+
+          {/* Quick Operations & Documents Actions */}
+          <Panel title="Operations, LR & Billing" className="shadow-sm border-slate-200">
+            <div className="space-y-2 text-xs">
+              {trip.lrNumber ? (
+                <Link
+                  href={`/trips/${trip.id}/lr`}
+                  target="_blank"
+                  className="w-full py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold rounded-xl transition flex items-center justify-between shadow-2xs"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    <span>View LR / Lorry Waybill</span>
+                  </span>
+                  <span className="font-mono text-blue-600 font-semibold">{trip.lrNumber}</span>
+                </Link>
+              ) : (
+                <Link
+                  href={`/trips/${trip.id}/lr`}
+                  target="_blank"
+                  className="w-full py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold rounded-xl transition flex items-center justify-between shadow-2xs"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-slate-500" />
+                    <span>Generate / Print LR</span>
+                  </span>
+                  <span className="text-slate-400 font-normal">Pending</span>
+                </Link>
+              )}
+
+              <Link
+                href="/trips/pod"
+                className="w-full py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold rounded-xl transition flex items-center justify-between shadow-2xs"
+              >
+                <span className="flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-amber-600" />
+                  <span>Proof of Delivery (POD)</span>
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  trip.podReceivedDate ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                  trip.podUploadedDate ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                  'bg-slate-100 text-slate-600'
+                }`}>
+                  {trip.podReceivedDate ? 'Approved' : trip.podUploadedDate ? 'Pending Review' : 'Awaiting'}
+                </span>
+              </Link>
+
+              {trip.indent?.customerId && (
+                <Link
+                  href={`/payments/invoices?customerId=${trip.indent.customerId}`}
+                  className="w-full py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>Raise Customer Invoice</span>
+                </Link>
+              )}
             </div>
           </Panel>
 
@@ -353,18 +461,6 @@ export default function TripTrackingPage() {
               </Link>
             </div>
           </Panel>
-
-          {/* Driver Magic Link Information */}
-          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 space-y-2 text-xs text-blue-900">
-            <div className="flex items-center gap-2 font-bold text-blue-950">
-              <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>Driver Live Link Explained</span>
-            </div>
-            <p className="text-[11.5px] text-blue-800 leading-relaxed">
-              When the driver opens the link on their smartphone and taps <strong>START TRIP & SHARE SATELLITE GPS</strong>, their phone browser automatically transmits live coordinates to this screen every 3-5 seconds.
-            </p>
-          </div>
-
         </div>
 
       </div>

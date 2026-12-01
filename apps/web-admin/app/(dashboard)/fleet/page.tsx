@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { fetchApi } from "@/lib/api";
 import { ProtoTable, Td } from "@/components/PrototypeUI";
-import { Search, Grid, List, Plus, Truck, X, Activity } from "lucide-react";
+import {
+  Search, Grid, List, Plus, Truck, X, Activity, RefreshCw,
+  AlertTriangle, CheckCircle2, ShieldAlert, Landmark, Wallet, Phone
+} from "lucide-react";
 
 interface Vendor {
   id: number;
@@ -49,14 +53,28 @@ const DEFAULT_FORM = {
 export default function VendorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "ComplianceMissing" | "Blacklisted">("All");
   
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
+  const hasComplianceGap = (v: Vendor) =>
+    !v.pan?.trim() || !v.bankAccountNumber?.trim() || !v.bankIFSC?.trim();
+
+  const totalCount = vendors.length;
+  const activeCount = vendors.filter(v => v.status === "Active").length;
+  const blacklistedCount = vendors.filter(v => v.status === "Blacklisted").length;
+  const complianceMissingCount = vendors.filter(hasComplianceGap).length;
+
   const filteredVendors = vendors.filter(v => {
+    if (statusFilter === "Active" && v.status !== "Active") return false;
+    if (statusFilter === "Blacklisted" && v.status !== "Blacklisted") return false;
+    if (statusFilter === "ComplianceMissing" && !hasComplianceGap(v)) return false;
+
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
     return (
@@ -65,6 +83,8 @@ export default function VendorsPage() {
       v.phone?.toLowerCase().includes(q) ||
       v.pan?.toLowerCase().includes(q) ||
       v.gstin?.toLowerCase().includes(q) ||
+      v.bankName?.toLowerCase().includes(q) ||
+      v.bankIFSC?.toLowerCase().includes(q) ||
       v.city?.toLowerCase().includes(q) ||
       v.state?.toLowerCase().includes(q) ||
       v.contactPerson?.toLowerCase().includes(q) ||
@@ -73,14 +93,16 @@ export default function VendorsPage() {
     );
   });
 
-  const loadVendors = async () => {
+  const loadVendors = async (manual = false) => {
+    if (manual) setIsRefreshing(true);
     try {
       const data = await fetchApi("/Vendors");
-      setVendors(data);
+      setVendors(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("Failed to fetch vendors:", error);
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   };
 
@@ -159,15 +181,100 @@ export default function VendorsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Fleet Vendor Management</h1>
-          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">Manage your transport partners, documentation, and compliance.</p>
+          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">Manage transport partners, Sec 194C TDS compliance, and NEFT bank verification.</p>
         </div>
-        <button 
-          onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 text-sm sm:text-base self-start sm:self-auto"
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            onClick={() => loadVendors(true)}
+            disabled={isRefreshing}
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+          <Link
+            href="/payments/settlements"
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm"
+          >
+            <Wallet className="w-4 h-4 text-blue-600" />
+            Settlements
+          </Link>
+          <button 
+            onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 text-sm sm:text-base"
+          >
+            <Plus className="w-5 h-5" />
+            Add Vendor
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span>Total Vendors</span>
+            <Truck className="w-4 h-4 text-blue-500" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1.5">{totalCount}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Registered fleet partners</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span>Active Partners</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl font-bold text-emerald-700 mt-1.5">{activeCount}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Cleared for truck assignment</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === "ComplianceMissing" ? "All" : "ComplianceMissing")}
+          className={`text-left rounded-2xl border p-4 shadow-sm transition-all ${
+            statusFilter === "ComplianceMissing"
+              ? "bg-amber-50 border-amber-300 ring-2 ring-amber-400/20"
+              : "bg-white border-slate-200/80 hover:border-amber-200"
+          }`}
         >
-          <Plus className="w-5 h-5" />
-          Add Vendor
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span>PAN / Bank Missing</span>
+            <AlertTriangle className={`w-4 h-4 ${complianceMissingCount > 0 ? "text-amber-500" : "text-slate-300"}`} />
+          </div>
+          <div className={`text-2xl font-bold mt-1.5 ${complianceMissingCount > 0 ? "text-amber-700" : "text-slate-900"}`}>
+            {complianceMissingCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Click to filter compliance gaps</div>
         </button>
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span>Blacklisted</span>
+            <ShieldAlert className={`w-4 h-4 ${blacklistedCount > 0 ? "text-red-500" : "text-slate-300"}`} />
+          </div>
+          <div className={`text-2xl font-bold mt-1.5 ${blacklistedCount > 0 ? "text-red-600" : "text-slate-900"}`}>{blacklistedCount}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Blocked from dispatch & payouts</div>
+        </div>
+      </div>
+
+      {/* Filter Chips */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {[
+          { id: "All", label: `All (${totalCount})` },
+          { id: "Active", label: `Active (${activeCount})` },
+          { id: "ComplianceMissing", label: `Missing PAN / Bank (${complianceMissingCount})` },
+          { id: "Blacklisted", label: `Blacklisted (${blacklistedCount})` },
+        ].map((chip) => (
+          <button
+            key={chip.id}
+            onClick={() => setStatusFilter(chip.id as any)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+              statusFilter === chip.id
+                ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
       </div>
 
       {/* Search & Toolbar */}
@@ -238,69 +345,119 @@ export default function VendorsPage() {
         </div>
       ) : viewMode === 'list' ? (
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/50 overflow-hidden">
-          <ProtoTable headers={["CODE", "VENDOR", "PAN", "STATUS", "REMARKS", "ACTIONS"]}>
-            {filteredVendors.map((v) => (
-              <tr key={v.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(v)}>
-                <Td className="font-mono text-[12px]">{v.code || "—"}</Td>
-                <Td>{v.name}</Td>
-                <Td className="font-mono text-[12px]">{v.pan}</Td>
-                <Td>{getStatusBadge(v.status)}</Td>
-                <Td className="text-muted-text text-[12px] max-w-[120px] truncate" title={v.routeRemarks}>{v.routeRemarks || "—"}</Td>
-                <Td>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
-                    className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    Delete
-                  </button>
-                </Td>
-              </tr>
-            ))}
+          <ProtoTable headers={["CODE", "VENDOR", "CONTACT & CITY", "PAN & TDS", "BANK COMPLIANCE", "STATUS", "REMARKS", "ACTIONS"]}>
+            {filteredVendors.map((v) => {
+              const missingCompliance = hasComplianceGap(v);
+              return (
+                <tr key={v.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(v)}>
+                  <Td className="font-mono text-[12px] font-semibold text-slate-700">{v.code || "—"}</Td>
+                  <Td>
+                    <div className="font-semibold text-slate-900">{v.name}</div>
+                    {v.gstin && <div className="text-[11px] font-mono text-slate-400">GSTIN: {v.gstin}</div>}
+                  </Td>
+                  <Td>
+                    <div className="text-[13px] font-medium text-slate-700 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      {v.phone || "—"}
+                    </div>
+                    <div className="text-[11.5px] text-slate-500">
+                      {v.contactPerson ? `${v.contactPerson} • ` : ""}{v.city ? `${v.city}${v.state ? `, ${v.state}` : ""}` : "No city"}
+                    </div>
+                  </Td>
+                  <Td>
+                    <div className="font-mono text-[12px] font-semibold text-slate-800">{v.pan || <span className="text-red-500">Missing PAN</span>}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{v.tdsInfo || "Default Sec 194C"}</div>
+                  </Td>
+                  <Td>
+                    {missingCompliance ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-[11px] font-bold">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        Incomplete Bank/PAN
+                      </span>
+                    ) : (
+                      <div>
+                        <div className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-700">
+                          <Landmark className="w-3.5 h-3.5" />
+                          {v.bankName || "Bank Verified"}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400">
+                          ••••{v.bankAccountNumber.slice(-4)} · {v.bankIFSC}
+                        </div>
+                      </div>
+                    )}
+                  </Td>
+                  <Td>{getStatusBadge(v.status)}</Td>
+                  <Td className="text-muted-text text-[12px] max-w-[140px] truncate" title={v.routeRemarks}>{v.routeRemarks || "—"}</Td>
+                  <Td>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
+                      className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      Delete
+                    </button>
+                  </Td>
+                </tr>
+              );
+            })}
           </ProtoTable>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {filteredVendors.map((v) => (
-            <div key={v.id} onClick={() => handleEdit(v)} className="bg-white border border-slate-200 rounded-2xl p-6 hover:shadow-lg transition-all cursor-pointer group relative flex flex-col h-full overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
-              
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <h3 className="font-bold text-slate-900 text-lg line-clamp-1">{v.name}</h3>
-                  <p className="text-xs font-mono text-slate-500 mt-1">{v.code || "NO-CODE"}</p>
+          {filteredVendors.map((v) => {
+            const missingCompliance = hasComplianceGap(v);
+            return (
+              <div key={v.id} onClick={() => handleEdit(v)} className="bg-white border border-slate-200 rounded-2xl p-6 hover:shadow-lg transition-all cursor-pointer group relative flex flex-col h-full overflow-hidden">
+                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                
+                <div className="flex justify-between items-start mb-4 gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-slate-900 text-lg line-clamp-1">{v.name}</h3>
+                    <p className="text-xs font-mono text-slate-500 mt-1">{v.code || "NO-CODE"}</p>
+                  </div>
+                  {getStatusBadge(v.status)}
                 </div>
-                {getStatusBadge(v.status)}
+                
+                <div className="flex-1 space-y-2.5 mb-5 mt-1">
+                  <div className="flex items-center text-sm text-slate-600">
+                    <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100 shrink-0"><span className="text-[10px]">🏢</span></div>
+                    <span className="truncate">{v.city ? `${v.city}${v.state ? `, ${v.state}` : ""}` : 'No Address Info'}</span>
+                  </div>
+                  <div className="flex items-center text-sm text-slate-600">
+                    <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100 shrink-0"><span className="text-[10px]">📞</span></div>
+                    <span>{v.phone || 'No Phone'}</span>
+                  </div>
+                  <div className="flex items-center text-sm text-slate-600">
+                    <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100 shrink-0"><span className="text-[10px]">👤</span></div>
+                    <span className="truncate">{v.contactPerson || 'No Contact Person'}</span>
+                  </div>
+                  <div className="pt-1">
+                    {missingCompliance ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-[11px] font-bold">
+                        <AlertTriangle className="w-3 h-3" /> Missing Bank / PAN
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold">
+                        <Landmark className="w-3 h-3" /> NEFT Ready ({v.bankIFSC})
+                      </span>
+                    )}
+                  </div>
+                </div>
+                
+                <div className="pt-4 border-t border-slate-100 flex items-center justify-between mt-auto">
+                  <div>
+                    <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">PAN &bull; TDS</div>
+                    <div className="text-xs font-mono font-medium text-slate-700">{v.pan || 'N/A'} {v.tdsInfo ? `(${v.tdsInfo})` : ""}</div>
+                  </div>
+                  <button 
+                    onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
+                    className="text-slate-400 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 transition-colors opacity-0 group-hover:opacity-100"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              
-              <div className="flex-1 space-y-3 mb-6 mt-2">
-                <div className="flex items-center text-sm text-slate-600">
-                  <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100"><span className="text-[10px]">🏢</span></div>
-                  <span className="truncate">{v.city ? `${v.city}, ${v.state}` : 'No Address Info'}</span>
-                </div>
-                <div className="flex items-center text-sm text-slate-600">
-                  <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100"><span className="text-[10px]">📞</span></div>
-                  <span>{v.phone || 'No Phone'}</span>
-                </div>
-                <div className="flex items-center text-sm text-slate-600">
-                  <div className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center mr-3 border border-slate-100"><span className="text-[10px]">👤</span></div>
-                  <span className="truncate">{v.contactPerson || 'No Contact Person'}</span>
-                </div>
-              </div>
-              
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-between mt-auto">
-                <div>
-                  <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">PAN</div>
-                  <div className="text-xs font-mono font-medium text-slate-700">{v.pan || 'N/A'}</div>
-                </div>
-                <button 
-                  onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
-                  className="text-slate-400 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 transition-colors opacity-0 group-hover:opacity-100"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -352,12 +509,25 @@ export default function VendorsPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">PAN Number</label>
-                      <input required value={formData.pan} onChange={e => setFormData({...formData, pan: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="Required for TDS" />
+                      <input required value={formData.pan} onChange={e => setFormData({...formData, pan: e.target.value.toUpperCase()})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm uppercase font-mono" placeholder="Required for TDS" />
                     </div>
                     <div>
                       <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">GSTIN</label>
-                      <input value={formData.gstin} onChange={e => setFormData({...formData, gstin: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="Optional" />
+                      <input value={formData.gstin} onChange={e => setFormData({...formData, gstin: e.target.value.toUpperCase()})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm uppercase font-mono" placeholder="Optional" />
                     </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">TDS Category (Sec 194C)</label>
+                    <select
+                      value={formData.tdsInfo}
+                      onChange={e => setFormData({...formData, tdsInfo: e.target.value})}
+                      className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm"
+                    >
+                      <option value="">Default (Determine at Settlement)</option>
+                      <option value="1% - Individual / HUF">1% - Individual / HUF</option>
+                      <option value="2% - Company / Partnership">2% - Company / Partnership</option>
+                      <option value="0% - Exempt / Declaration Submitted">0% - Exempt / Declaration Submitted</option>
+                    </select>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

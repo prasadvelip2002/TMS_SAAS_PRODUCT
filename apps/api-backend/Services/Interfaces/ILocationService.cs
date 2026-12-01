@@ -127,6 +127,7 @@ namespace api_backend.Services.Interfaces
         public double? CurrentLng { get; set; }
         public double Speed { get; set; }
         public string Eta { get; set; } = "Calculating...";
+        public string? PodMagicLinkToken { get; set; }
     }
 
     public class CustomerTrackingDto

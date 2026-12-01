@@ -21,7 +21,8 @@ import {
   Check,
   Search,
   Crosshair,
-  X
+  X,
+  Camera
 } from "lucide-react";
 import { fetchRoadRoute } from "@/lib/routing";
 
@@ -1079,12 +1080,22 @@ export default function DriverTripMobilePage() {
         )}
 
         {trip.status === "Completed" && (
-          <div className="bg-emerald-950/40 border border-emerald-800/60 p-5 rounded-2xl text-center space-y-2">
+          <div className="bg-emerald-950/40 border border-emerald-800/60 p-5 rounded-2xl text-center space-y-3">
             <Check className="w-10 h-10 text-emerald-400 mx-auto" />
-            <h3 className="text-base font-black text-white">Trip Completed Successfully</h3>
-            <p className="text-xs text-emerald-300">
-              Thank you for driving safely! GPS broadcasting has ended.
-            </p>
+            <div>
+              <h3 className="text-base font-black text-white">Trip Completed Successfully</h3>
+              <p className="text-xs text-emerald-300 mt-0.5">
+                Thank you for driving safely! GPS broadcasting has ended.
+              </p>
+            </div>
+
+            <a
+              href={`/pod/${trip.podMagicLinkToken || trip.tripId || resolvedTripId}`}
+              className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-4 bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-600 hover:from-emerald-500 hover:to-green-500 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-950/60 transition active:scale-98"
+            >
+              <Camera className="w-4 h-4" />
+              <span>📸 Click / Upload Signed Delivery Receipt (POD)</span>
+            </a>
           </div>
         )}
 

@@ -65,7 +65,17 @@ namespace api_backend.Controllers
             if (trip == null) return NotFound("Trip not found");
 
             trip.IsVendorSettled = true;
+            trip.BalanceAmount = 0;
             _context.Entry(trip).State = EntityState.Modified;
+
+            var utrDisplay = (request.UTRNumber ?? string.Empty).Trim();
+            if (request.TdsAmount.HasValue && request.TdsAmount.Value > 0)
+            {
+                var tdsPctLabel = request.TdsPercent.HasValue ? $"{request.TdsPercent.Value}%" : "TDS";
+                utrDisplay = string.IsNullOrEmpty(utrDisplay)
+                    ? $"TDS {tdsPctLabel}: ₹{request.TdsAmount.Value:0.##}"
+                    : $"{utrDisplay} (TDS {tdsPctLabel}: ₹{request.TdsAmount.Value:0.##})";
+            }
 
             var payment = new Payment
             {
@@ -73,14 +83,14 @@ namespace api_backend.Controllers
                 Amount = request.Amount,
                 Type = "Final",
                 BeneficiaryType = "Vendor",
-                UTRNumber = request.UTRNumber,
+                UTRNumber = utrDisplay,
                 Status = "Completed"
             };
 
             _context.Payments.Add(payment);
             await _context.SaveChangesAsync();
 
-            return Ok(new { message = "Vendor settled successfully" });
+            return Ok(new { message = "Vendor settled successfully", payment });
         }
 
         // GET: api/Finance/unbilled-trips/{customerId}
@@ -356,6 +366,10 @@ namespace api_backend.Controllers
     {
         public decimal Amount { get; set; }
         public string? UTRNumber { get; set; }
+        public decimal? TdsAmount { get; set; }
+        public decimal? TdsPercent { get; set; }
+        public decimal? DeductionAmount { get; set; }
+        public string? Remarks { get; set; }
     }
 
     public class GenerateInvoiceRequest

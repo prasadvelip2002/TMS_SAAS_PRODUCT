@@ -1,22 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
+import { Printer, ArrowLeft } from "lucide-react";
 
 export default function LorryReceiptPrint() {
   const params = useParams();
+  const router = useRouter();
   const tripId = params.id as string;
   const [trip, setTrip] = useState<any>(null);
+  const [company, setCompany] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (tripId) {
-      fetchApi(`/Trips/${tripId}`)
-        .then((data) => {
-          setTrip(data);
+      Promise.all([
+        fetchApi(`/Trips/${tripId}`),
+        fetchApi("/Companies/current").catch(() => null),
+      ])
+        .then(([tripData, companyData]) => {
+          setTrip(tripData);
+          setCompany(companyData);
           setLoading(false);
-          // Small timeout to allow images (logo) to load before triggering print
           setTimeout(() => {
             window.print();
           }, 500);
@@ -31,34 +37,51 @@ export default function LorryReceiptPrint() {
   if (loading) return <div className="p-10 text-center font-sans">Loading Document...</div>;
   if (!trip) return <div className="p-10 text-center font-sans text-red-500">Failed to load LR</div>;
 
-  // Previous TransitFlow LR format:
-  // const lrNumber = `TRANSITFLOW-LR-${trip.id.toString().padStart(4, '0')}`;
   const lrNumber = trip.lrNumber || `LOGIPULSE-LR-${trip.id.toString().padStart(4, '0')}`;
   const date = new Date(trip.createdAt).toLocaleDateString('en-IN');
+  const companyName = company?.name || "LogiPulse Logistics";
+  const companySubtitle = [company?.address, company?.city, company?.state].filter(Boolean).join(", ") || "Global Warehousing & 3PL Provider";
+  const companyContact = [company?.email, company?.phone].filter(Boolean).join(" | ") || "Dispatch Desk";
   
   // Format for A4 print
   return (
-    <div className="bg-white min-h-screen text-black font-sans print:m-0 print:p-0">
-      <div className="w-full max-w-[210mm] mx-auto p-[20mm] print:p-[10mm]">
+    <div className="bg-slate-100 print:bg-white min-h-screen text-black font-sans print:m-0 print:p-0 py-6 print:py-0">
+      <div className="max-w-[210mm] mx-auto mb-4 px-4 sm:px-0 flex items-center justify-between print:hidden">
+        <button
+          onClick={() => router.back()}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold shadow-sm"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back
+        </button>
+        <button
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm"
+        >
+          <Printer className="w-4 h-4" />
+          Print / Save PDF
+        </button>
+      </div>
+
+      <div className="w-full max-w-[210mm] mx-auto bg-white shadow-lg print:shadow-none p-[20mm] print:p-[10mm]">
         
         {/* Header */}
         <div className="flex justify-between items-start border-b-2 border-black pb-4 mb-6">
           <div>
-            {/* --- Previous TransitFlow Header (Uncomment to switch back) ---
-            <img src="/logo_transitflow.png" alt="TRANSITFLOW LOGISTICS" className="h-14 mb-2 mix-blend-multiply" />
-            <h1 className="text-xl font-black uppercase tracking-widest text-slate-900">Transitflow Logistics</h1>
-            <p className="text-[11px] text-slate-600">info@transitflowlogistics.com | +91 98765 43210</p>
-            -------------------------------------------------------------- */}
-            <img src="/logo.png" alt="LogiPulse" className="h-12 mb-2 object-contain" />
-            <h1 className="text-xl font-black uppercase tracking-widest text-slate-900">LogiPulse Logistics</h1>
-            <p className="text-[11px] text-slate-600">Global Warehousing & 3PL Provider</p>
-            <p className="text-[11px] text-slate-600">info@logipulse.io | +91 98765 43210</p>
+            <img src="/logo.png" alt={companyName} className="h-12 mb-2 object-contain" />
+            <h1 className="text-xl font-black uppercase tracking-widest text-slate-900">{companyName}</h1>
+            <p className="text-[11px] text-slate-600">{companySubtitle}</p>
+            <p className="text-[11px] text-slate-600">
+              {companyContact}{company?.gstin ? ` | GSTIN: ${company.gstin}` : ""}
+            </p>
           </div>
           <div className="text-right">
             <h2 className="text-2xl font-bold uppercase tracking-wider mb-2">Lorry Receipt</h2>
-            <div className="inline-block border border-black p-2 text-left">
+            <div className="inline-block border border-black p-2 text-left space-y-0.5">
               <p className="text-sm"><strong>LR No:</strong> {lrNumber}</p>
+              <p className="text-sm"><strong>Trip Ref:</strong> TRP-{1000 + trip.id}</p>
               <p className="text-sm"><strong>Date:</strong> {date}</p>
+              {trip.ewayBillNumber && <p className="text-xs font-mono"><strong>E-Way Bill:</strong> {trip.ewayBillNumber}</p>}
             </div>
             {trip.legType === "InboundLeg1" && <p className="text-[10px] font-bold mt-2 uppercase text-slate-500">Leg 1: Inbound to Warehouse</p>}
             {trip.legType === "OutboundLeg2" && <p className="text-[10px] font-bold mt-2 uppercase text-slate-500">Leg 2: Outbound to OEM (TRP-{trip.parentTripId})</p>}
