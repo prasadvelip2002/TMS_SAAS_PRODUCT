@@ -496,6 +496,24 @@ export default function ContractCustomersPage() {
     ? Math.round(masterRates.reduce((acc, r) => acc + (Number(r.rate) || 0), 0) / masterRates.length)
     : 0;
 
+  const openAddForm = async () => {
+    const localMax = customers.reduce((max, c) => {
+      const m = (c.code || "").trim().match(/^CUST\s*-?\s*(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return Math.max(max, n, c.id || 0);
+    }, 0);
+    const optimisticCode = `CUST-${String(localMax + 1).padStart(4, "0")}`;
+    setFormData({ ...DEFAULT_FORM, code: optimisticCode });
+    setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0, remarks: "" }]);
+    setIsFormOpen(true);
+    try {
+      const res: any = await fetchApi("/Customers/next-code");
+      if (res?.code) {
+        setFormData(prev => (prev.id === 0 ? { ...prev, code: res.code } : prev));
+      }
+    } catch { /* keep optimistic code */ }
+  };
+
   return (
     <div className="max-w-[1600px] mx-auto pb-10">
       {/* Header */}
@@ -517,13 +535,7 @@ export default function ContractCustomersPage() {
             </button>
           )}
           <button 
-            onClick={() => { 
-              setFormData(DEFAULT_FORM); 
-              setRatesList([
-                { source: "", destination: "", vehicleType: "20 Ft Container", rate: 0, remarks: "" }
-              ]);
-              setIsFormOpen(true); 
-            }}
+            onClick={openAddForm}
             className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2 text-sm"
           >
             <Plus className="w-4 h-4" />
@@ -624,11 +636,7 @@ export default function ContractCustomersPage() {
                 {customerSearch ? "No customers match your search criteria." : "You haven't added any contract customers yet."}
               </p>
               <button 
-                onClick={() => { 
-                  setFormData(DEFAULT_FORM); 
-                  setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0 }]);
-                  setIsFormOpen(true); 
-                }}
+                onClick={openAddForm}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2"
               >
                 <UserPlus className="w-5 h-5" />
@@ -838,11 +846,7 @@ export default function ContractCustomersPage() {
                   : "Start by creating contract customers and configuring their agreed route rates or uploading an Excel sheet."}
               </p>
               <button
-                onClick={() => {
-                  setFormData(DEFAULT_FORM);
-                  setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0 }]);
-                  setIsFormOpen(true);
-                }}
+                onClick={openAddForm}
                 className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold shadow-sm hover:bg-blue-700"
               >
                 <Plus className="w-4 h-4" /> Add Rates

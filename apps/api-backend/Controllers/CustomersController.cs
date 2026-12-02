@@ -190,14 +190,14 @@ namespace api_backend.Controllers
             int maxNum = maxId;
             foreach (var code in existingCodes)
             {
-                var match = Regex.Match(code.Trim(), @"^CUST-(\d+)$", RegexOptions.IgnoreCase);
+                var match = Regex.Match(code.Trim(), @"^CUST\s*-?\s*(\d+)$", RegexOptions.IgnoreCase);
                 if (match.Success && int.TryParse(match.Groups[1].Value, out int parsed) && parsed > maxNum)
                 {
                     maxNum = parsed;
                 }
             }
 
-            var codeSet = new HashSet<string>(existingCodes.Select(c => c.Trim().ToUpperInvariant()));
+            var codeSet = new HashSet<string>(existingCodes.Select(c => Regex.Replace(c.Trim().ToUpperInvariant(), @"\s+", "")));
             int candidate = maxNum + 1;
             while (codeSet.Contains($"CUST-{candidate:D4}"))
             {

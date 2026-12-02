@@ -106,6 +106,23 @@ export default function CustomersPage() {
     loadCustomers();
   }, []);
 
+  const openAddForm = async () => {
+    const localMax = customers.reduce((max, c) => {
+      const m = (c.code || "").trim().match(/^CUST\s*-?\s*(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return Math.max(max, n, c.id || 0);
+    }, 0);
+    const optimisticCode = `CUST-${String(localMax + 1).padStart(4, "0")}`;
+    setFormData({ ...DEFAULT_FORM, code: optimisticCode });
+    setIsFormOpen(true);
+    try {
+      const res: any = await fetchApi("/Customers/next-code");
+      if (res?.code) {
+        setFormData(prev => (prev.id === 0 ? { ...prev, code: res.code } : prev));
+      }
+    } catch { /* keep optimistic code */ }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -196,7 +213,7 @@ export default function CustomersPage() {
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
           </button>
           <button 
-            onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+            onClick={openAddForm}
             className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 shrink-0 text-xs sm:text-sm"
           >
             <Plus className="w-4 h-4" />
@@ -321,7 +338,7 @@ export default function CustomersPage() {
              </button>
            ) : (
              <button 
-               onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+               onClick={openAddForm}
                className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2"
              >
                <UserPlus className="w-5 h-5" />
