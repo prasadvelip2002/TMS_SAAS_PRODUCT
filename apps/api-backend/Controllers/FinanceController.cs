@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Security.Claims;
 
+using api_backend.Services;
 using api_backend.Services.Interfaces;
 
 namespace api_backend.Controllers
@@ -345,6 +346,34 @@ namespace api_backend.Controllers
 
             if (invoice == null) return NotFound();
             return Ok(invoice);
+        }
+
+        // GET: api/Finance/invoices/{id}/download-pdf
+        [HttpGet("invoices/{id}/download-pdf")]
+        public async Task<IActionResult> DownloadInvoicePdf(int id)
+        {
+            var invoice = await _context.Invoices
+                .Include(i => i.Customer)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.Indent)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.Vehicle)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.AdditionalCharges)
+                .FirstOrDefaultAsync(i => i.Id == id);
+
+            if (invoice == null) return NotFound();
+
+            var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == invoice.CompanyId)
+                ?? await _context.Companies.FirstOrDefaultAsync();
+
+            var pdfBytes = InvoicePdfGenerator.Generate(
+                invoice,
+                invoice.Customer,
+                company,
+                invoice.Trips?.ToList());
+
+            return File(pdfBytes, "application/pdf", $"{invoice.InvoiceNumber}.pdf");
         }
 
         // POST: api/Finance/invoices/{id}/pay

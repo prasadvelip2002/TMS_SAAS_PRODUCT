@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -46,10 +49,38 @@ namespace api_backend.Controllers
             return customer;
         }
 
+        // GET: api/Customers/next-code
+        [HttpGet("next-code")]
+        public async Task<IActionResult> GetNextCustomerCode()
+        {
+            var code = await GenerateNextCustomerCodeAsync();
+            return Ok(new { code });
+        }
+
         // POST: api/Customers
         [HttpPost]
         public async Task<ActionResult<Customer>> PostCustomer(Customer customer)
         {
+            if (string.IsNullOrWhiteSpace(customer.Code))
+            {
+                customer.Code = await GenerateNextCustomerCodeAsync();
+            }
+            else
+            {
+                customer.Code = customer.Code.Trim().ToUpperInvariant();
+                bool duplicate = await _context.Customers
+                    .AnyAsync(c => c.Code != null && c.Code.ToUpper() == customer.Code);
+                if (duplicate)
+                {
+                    return BadRequest(new { message = $"Customer code '{customer.Code}' already exists. Leave blank to auto-generate a unique code." });
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(customer.Status))
+            {
+                customer.Status = "Active";
+            }
+
             _context.Customers.Add(customer);
             await _context.SaveChangesAsync();
 
@@ -71,6 +102,23 @@ namespace api_backend.Controllers
                 return NotFound();
             }
 
+            string? resolvedCode = customer.Code?.Trim().ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(resolvedCode))
+            {
+                resolvedCode = string.IsNullOrWhiteSpace(existingCustomer.Code)
+                    ? await GenerateNextCustomerCodeAsync()
+                    : existingCustomer.Code;
+            }
+            else
+            {
+                bool duplicate = await _context.Customers
+                    .AnyAsync(c => c.Id != id && c.Code != null && c.Code.ToUpper() == resolvedCode);
+                if (duplicate)
+                {
+                    return BadRequest(new { message = $"Customer code '{resolvedCode}' already exists. Please use a unique code." });
+                }
+            }
+
             // Update properties
             existingCustomer.Name = customer.Name;
             existingCustomer.GSTIN = customer.GSTIN;
@@ -83,7 +131,7 @@ namespace api_backend.Controllers
             existingCustomer.PAN = customer.PAN;
             existingCustomer.CreditLimit = customer.CreditLimit;
             existingCustomer.PaymentTerms = customer.PaymentTerms;
-            existingCustomer.Code = customer.Code;
+            existingCustomer.Code = resolvedCode;
             existingCustomer.RateContract = customer.RateContract;
             existingCustomer.Status = customer.Status;
             existingCustomer.CustomerType = customer.CustomerType;
@@ -126,6 +174,37 @@ namespace api_backend.Controllers
         private bool CustomerExists(int id)
         {
             return _context.Customers.Any(e => e.Id == id);
+        }
+
+        private async Task<string> GenerateNextCustomerCodeAsync()
+        {
+            var existingCodes = await _context.Customers
+                .Where(c => c.Code != null)
+                .Select(c => c.Code!)
+                .ToListAsync();
+
+            var maxId = await _context.Customers
+                .Select(c => (int?)c.Id)
+                .MaxAsync() ?? 0;
+
+            int maxNum = maxId;
+            foreach (var code in existingCodes)
+            {
+                var match = Regex.Match(code.Trim(), @"^CUST-(\d+)$", RegexOptions.IgnoreCase);
+                if (match.Success && int.TryParse(match.Groups[1].Value, out int parsed) && parsed > maxNum)
+                {
+                    maxNum = parsed;
+                }
+            }
+
+            var codeSet = new HashSet<string>(existingCodes.Select(c => c.Trim().ToUpperInvariant()));
+            int candidate = maxNum + 1;
+            while (codeSet.Contains($"CUST-{candidate:D4}"))
+            {
+                candidate++;
+            }
+
+            return $"CUST-{candidate:D4}";
         }
     }
 }

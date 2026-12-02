@@ -126,9 +126,9 @@ export default function CustomersPage() {
       setFormData(DEFAULT_FORM);
       setIsFormOpen(false);
       loadCustomers();
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      alert("Failed to save customer");
+      alert(error?.message || "Failed to save customer");
     } finally {
       setIsSubmitting(false);
     }
@@ -441,8 +441,8 @@ export default function CustomersPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Code</label>
-                      <input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="e.g. CUST-001" />
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Code (Auto if blank)</label>
+                      <input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value.toUpperCase()})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" placeholder="Auto (e.g. CUST-0001)" />
                     </div>
                     <div>
                       <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Status</label>

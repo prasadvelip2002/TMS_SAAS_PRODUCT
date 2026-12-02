@@ -365,9 +365,9 @@ export default function ContractCustomersPage() {
       setIsFormOpen(false);
       loadCustomers();
       loadMasterRates();
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      alert("Failed to save customer and rate contracts.");
+      alert(error?.message || "Failed to save customer and rate contracts.");
     } finally {
       setIsSubmitting(false);
     }
@@ -955,12 +955,12 @@ export default function ContractCustomersPage() {
 
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-[11.5px] font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Customer Code</label>
+                          <label className="block text-[11.5px] font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Customer Code (Auto if blank)</label>
                           <input 
                             value={formData.code} 
-                            onChange={e => setFormData({...formData, code: e.target.value})} 
-                            className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono" 
-                            placeholder="e.g. CUST-001" 
+                            onChange={e => setFormData({...formData, code: e.target.value.toUpperCase()})} 
+                            className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" 
+                            placeholder="Auto (e.g. CUST-0001)" 
                           />
                         </div>
                         <div>

@@ -542,32 +542,253 @@ namespace api_backend.Services
             var phone = customer?.Phone;
             if (string.IsNullOrEmpty(phone)) return new WhatsAppSendResult { Success = false, Status = "Skipped", ErrorMessage = "Customer has no registered phone number." };
 
+            var normalizedPhone = NormalizePhoneNumber(phone);
             var customerName = customer?.Name ?? "Valued Customer";
             var dueDate = invoice.DueDate.ToString("dd MMM yyyy");
-
             var baseUrl = GetFrontendBaseUrl();
             var invoiceLink = $"{baseUrl}/invoices/{invoice.Id}/pdf";
 
-            // Previous: $"🧾 *TransitFlow · Tax Invoice Generated*\n\n" + ... "Thank you for partnering with TransitFlow!";
-            var message =
-                $"🧾 *LogiPulse · Tax Invoice Generated*\n\n" +
+            var captionMessage =
+                $"🧾 *LogiPulse · Tax Invoice {invoice.InvoiceNumber}*\n" +
                 $"Dear *{customerName}*,\n" +
-                $"A new tax invoice has been generated for your recent consignments:\n\n" +
-                $"• *Invoice No:* {invoice.InvoiceNumber}\n" +
+                $"Please find your Tax Invoice PDF attached.\n" +
                 $"• *Net Amount:* ₹{invoice.TotalAmount:N0}\n" +
                 $"• *GST (18%):* ₹{invoice.TaxAmount:N0}\n" +
                 $"• *Grand Total:* ₹{invoice.GrandTotal:N0}\n" +
-                $"• *Due Date:* {dueDate}\n\n" +
-                $"👉 *View & Download Tax Invoice:*\n{invoiceLink}\n\n" +
-                $"Kindly process payment by the due date. Thank you for partnering with LogiPulse!";
+                $"• *Due Date:* {dueDate}\n" +
+                $"Portal Copy: {invoiceLink}";
 
+            var shareUrl = GenerateWhatsAppShareUrl(normalizedPhone, captionMessage);
+
+            var accessToken = Environment.GetEnvironmentVariable("WHATSAPP_ACCESS_TOKEN")
+                ?? _configuration["WhatsApp:AccessToken"];
+            var phoneNumberId = Environment.GetEnvironmentVariable("WHATSAPP_PHONE_NUMBER_ID")
+                ?? _configuration["WhatsApp:PhoneNumberId"];
+
+            // Generate real PDF invoice and upload directly to Meta WhatsApp Media API
+            if (!string.IsNullOrEmpty(accessToken) && !string.IsNullOrEmpty(phoneNumberId))
+            {
+                try
+                {
+                    var trips = await _context.Trips
+                        .Include(t => t.Indent)
+                        .Include(t => t.Vehicle)
+                        .Include(t => t.AdditionalCharges)
+                        .Where(t => t.InvoiceId == invoice.Id)
+                        .ToListAsync();
+
+                    var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == invoice.CompanyId)
+                        ?? await _context.Companies.FirstOrDefaultAsync();
+
+                    var pdfBytes = InvoicePdfGenerator.Generate(invoice, customer, company, trips);
+                    var pdfFileName = $"{invoice.InvoiceNumber}.pdf";
+
+                    string? mediaId = await UploadMediaToMetaAsync(phoneNumberId, accessToken, pdfBytes, pdfFileName, "application/pdf");
+                    if (!string.IsNullOrEmpty(mediaId))
+                    {
+                        var pdfTemplateName = Environment.GetEnvironmentVariable("WHATSAPP_INVOICE_TEMPLATE")
+                            ?? _configuration["WhatsApp:InvoiceTemplateName"]
+                            ?? "logipulse_invoice_pdf";
+                        var pdfTemplateLang = Environment.GetEnvironmentVariable("WHATSAPP_TEMPLATE_LANG")
+                            ?? _configuration["WhatsApp:TemplateLanguage"]
+                            ?? "en";
+
+                        // 1. Try approved PDF document template (works even outside 24h window)
+                        var tplPayload = new
+                        {
+                            messaging_product = "whatsapp",
+                            recipient_type = "individual",
+                            to = normalizedPhone,
+                            type = "template",
+                            template = new
+                            {
+                                name = pdfTemplateName,
+                                language = new { code = pdfTemplateLang },
+                                components = new object[]
+                                {
+                                    new
+                                    {
+                                        type = "header",
+                                        parameters = new object[]
+                                        {
+                                            new
+                                            {
+                                                type = "document",
+                                                document = new { id = mediaId, filename = pdfFileName }
+                                            }
+                                        }
+                                    },
+                                    new
+                                    {
+                                        type = "body",
+                                        parameters = new object[]
+                                        {
+                                            new { type = "text", text = SanitizeTemplateParam(customerName, 120) },
+                                            new { type = "text", text = SanitizeTemplateParam(invoice.InvoiceNumber, 60) },
+                                            new { type = "text", text = SanitizeTemplateParam($"Rs. {invoice.GrandTotal:N2}", 60) },
+                                            new { type = "text", text = SanitizeTemplateParam(dueDate, 40) }
+                                        }
+                                    }
+                                }
+                            }
+                        };
+
+                        var (tplOk, tplMsgId, tplErr) = await PostMetaMessageAsync(phoneNumberId, accessToken, tplPayload);
+                        if (tplOk)
+                        {
+                            return await SaveAndReturnWhatsAppResultAsync(
+                                normalizedPhone,
+                                $"{customerName} (Customer)",
+                                "invoice_pdf_template",
+                                captionMessage,
+                                "Delivered",
+                                tplMsgId,
+                                shareUrl,
+                                null);
+                        }
+
+                        _logger.LogWarning("Invoice PDF template dispatch fallback to direct document ({Error})", tplErr);
+
+                        // 2. Fallback: Direct document attachment (works immediately inside 24h session window)
+                        var docPayload = new
+                        {
+                            messaging_product = "whatsapp",
+                            recipient_type = "individual",
+                            to = normalizedPhone,
+                            type = "document",
+                            document = new
+                            {
+                                id = mediaId,
+                                filename = pdfFileName,
+                                caption = SanitizeTemplateParam(
+                                    $"Tax Invoice {invoice.InvoiceNumber} | Customer: {customerName} | Net: Rs. {invoice.TotalAmount:N0} | GST 18%: Rs. {invoice.TaxAmount:N0} | Grand Total: Rs. {invoice.GrandTotal:N0} | Due: {dueDate}",
+                                    900)
+                            }
+                        };
+
+                        var (docOk, docMsgId, docErr) = await PostMetaMessageAsync(phoneNumberId, accessToken, docPayload);
+                        if (docOk)
+                        {
+                            return await SaveAndReturnWhatsAppResultAsync(
+                                normalizedPhone,
+                                $"{customerName} (Customer)",
+                                "invoice_pdf_document",
+                                captionMessage,
+                                "Delivered",
+                                docMsgId,
+                                shareUrl,
+                                null);
+                        }
+
+                        _logger.LogWarning("Direct invoice PDF document failed ({Error}); falling back to text alert", docErr);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Invoice PDF generation/upload fallback to text notification");
+                }
+            }
+
+            // Fallback to standard text/template dispatch if media upload unavailable
             return await SendMessageAsync(new WhatsAppSendRequest
             {
                 PhoneNumber = phone,
                 RecipientName = $"{customerName} (Customer)",
                 TemplateName = "invoice_generated",
-                Message = message
+                Message = captionMessage
             });
+        }
+
+        private async Task<string?> UploadMediaToMetaAsync(string phoneNumberId, string accessToken, byte[] bytes, string fileName, string mimeType)
+        {
+            var mediaUrl = $"https://graph.facebook.com/v18.0/{phoneNumberId}/media";
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent("whatsapp"), "messaging_product");
+            form.Add(new StringContent(mimeType), "type");
+
+            var fileContent = new ByteArrayContent(bytes);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
+            form.Add(fileContent, "file", fileName);
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, mediaUrl);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            req.Content = form;
+
+            var res = await _httpClient.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Meta Media upload error: {Body}", body);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+        }
+
+        private async Task<(bool ok, string? msgId, string? error)> PostMetaMessageAsync(string phoneNumberId, string accessToken, object payload)
+        {
+            var apiUrl = $"https://graph.facebook.com/v18.0/{phoneNumberId}/messages";
+            using var req = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.SendAsync(req);
+            var responseBody = await response.Content.ReadAsStringAsync();
+            if (response.IsSuccessStatusCode)
+            {
+                string? msgId = null;
+                using var doc = JsonDocument.Parse(responseBody);
+                if (doc.RootElement.TryGetProperty("messages", out var msgs) && msgs.GetArrayLength() > 0)
+                {
+                    msgId = msgs[0].GetProperty("id").GetString();
+                }
+                return (true, msgId, null);
+            }
+            return (false, null, responseBody);
+        }
+
+        private async Task<WhatsAppSendResult> SaveAndReturnWhatsAppResultAsync(
+            string normalizedPhone,
+            string recipientName,
+            string templateName,
+            string message,
+            string status,
+            string? externalMessageId,
+            string shareUrl,
+            string? errorMessage)
+        {
+            var log = new WhatsAppLog
+            {
+                PhoneNumber = normalizedPhone,
+                RecipientName = recipientName,
+                TemplateName = templateName,
+                Message = message,
+                Status = status,
+                ExternalMessageId = externalMessageId,
+                SentAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            try
+            {
+                _context.WhatsAppLogs.Add(log);
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not persist WhatsApp log: {Message}", ex.Message);
+            }
+
+            return new WhatsAppSendResult
+            {
+                Success = status != "Failed",
+                Status = status,
+                ExternalMessageId = externalMessageId,
+                ShareUrl = shareUrl,
+                ErrorMessage = errorMessage,
+                Log = log
+            };
         }
 
         public async Task<List<WhatsAppLog>> GetLogsAsync(int limit = 50)
