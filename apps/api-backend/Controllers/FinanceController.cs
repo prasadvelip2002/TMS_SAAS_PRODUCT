@@ -110,7 +110,7 @@ namespace api_backend.Controllers
                 .Include(t => t.Indent)
                 .Include(t => t.Vehicle)
                 .Include(t => t.AdditionalCharges)
-                .Where(t => t.Status == "Closed" && t.InvoiceId == null && t.Indent.CustomerId == customerId)
+                .Where(t => t.Status == "Closed" && t.InvoiceId == null && t.Indent.CustomerId == customerId && t.LegType != "BreakdownLeg1")
                 .AsQueryable();
 
             if (!isGlobalAdmin && userBranchId.HasValue)

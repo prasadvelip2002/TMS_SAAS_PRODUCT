@@ -844,6 +844,19 @@ export default function DriverTripMobilePage() {
             </div>
           )}
 
+          {trip.previousVehicleNumber && (
+            <div className="bg-amber-950/60 border border-amber-700/70 rounded-xl p-3 text-[11px] text-amber-200 space-y-1">
+              <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                Rescue Cargo Transfer
+              </div>
+              <p className="leading-snug">
+                Pick up cargo from <strong className="font-mono text-white">{trip.previousVehicleNumber}</strong>
+                {trip.breakdownLocation ? ` near ${trip.breakdownLocation}` : ""}. E-Way Bill Part-B has been synced.
+              </p>
+            </div>
+          )}
+
           {/* Road & GST Compliance Card (LR + E-Way Bill) */}
           {(trip.lrNumber || trip.ewayBillNumber) && (
             <div className="bg-slate-950/90 border border-blue-900/60 rounded-xl p-3 space-y-2">

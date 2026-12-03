@@ -133,6 +133,8 @@ namespace api_backend.Services.Interfaces
         public DateTime? EwayBillValidUntil { get; set; }
         public string? EwayBillPartBStatus { get; set; }
         public string? EwayBillPdfUrl { get; set; }
+        public string? PreviousVehicleNumber { get; set; }
+        public string? BreakdownLocation { get; set; }
     }
 
     public class CustomerTrackingDto

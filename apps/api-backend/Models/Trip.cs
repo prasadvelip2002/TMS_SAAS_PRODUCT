@@ -82,6 +82,14 @@ namespace api_backend.Models
 
         public string? CostBreakdownJson { get; set; }
 
+        public bool IsBreakdown { get; set; } = false;
+        public string? BreakdownLocation { get; set; }
+        public string? BreakdownReason { get; set; }
+        public DateTime? BreakdownAt { get; set; }
+        public decimal? BreakdownOdometerKm { get; set; }
+        public string? PreviousVehicleNumber { get; set; }
+        public decimal? TransshipmentCharges { get; set; }
+
         [System.ComponentModel.DataAnnotations.Schema.NotMapped]
         public object? WhatsAppNotification { get; set; }
     }

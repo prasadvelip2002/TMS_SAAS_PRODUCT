@@ -989,7 +989,9 @@ namespace api_backend.Services
                 EwayBillNumber = trip.EwayBillNumber,
                 EwayBillValidUntil = trip.EwayBillValidUntil,
                 EwayBillPartBStatus = trip.EwayBillPartBStatus,
-                EwayBillPdfUrl = trip.EwayBillPdfUrl
+                EwayBillPdfUrl = trip.EwayBillPdfUrl,
+                PreviousVehicleNumber = trip.PreviousVehicleNumber,
+                BreakdownLocation = trip.BreakdownLocation
             };
         }
 

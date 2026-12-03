@@ -304,3 +304,22 @@ export const generateInvoiceEInvoice = (invoiceId: number, data?: {
   body: JSON.stringify(data || {}),
 });
 
+export const reportTripBreakdownTransfer = (tripId: number, data: {
+  mode: 'SwapSameTrip' | 'CreateRescueLeg';
+  breakdownLocation: string;
+  breakdownReason: string;
+  breakdownOdometerKm?: number;
+  markOldVehicleMaintenance?: boolean;
+  rescueVendorId?: number | null;
+  rescueVehicleId: number;
+  rescueDriverId: number;
+  rescueFreightCharges?: number;
+  rescueAdvanceAmount?: number;
+  originalVendorProRataFreight?: number;
+  transshipmentCharges?: number;
+  extendEwbValidUntil?: string;
+}) => fetchApi(`/Trips/${tripId}/breakdown-transfer`, {
+  method: 'POST',
+  body: JSON.stringify(data),
+});
+

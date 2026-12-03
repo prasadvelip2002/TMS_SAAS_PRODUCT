@@ -5,10 +5,11 @@ import { getIndents, getTrips, fetchApi, notifyTripDriverWhatsApp } from "@/lib/
 import { ProtoTable, Td, Badge, RouteTrack } from "@/components/PrototypeUI";
 import { IndentForm } from "@/components/IndentForm";
 import { TripAssignmentForm } from "@/components/TripAssignmentForm";
+import { BreakdownTransferModal } from "@/components/BreakdownTransferModal";
 import {
   MapPin, X, Activity, FileText, Truck, Grid, List, Plus, Search,
   Smartphone, RefreshCw, Printer, CheckCircle2, Clock, Navigation,
-  Package, MessageSquare, Building2, ArrowRight, Wallet, Receipt
+  Package, MessageSquare, Building2, ArrowRight, Wallet, Receipt, AlertTriangle
 } from "lucide-react";
 import Link from "next/link";
 import { formatTime12H } from "@/lib/utils";
@@ -52,6 +53,7 @@ export default function TripsPage() {
   const [isIndentModalOpen, setIsIndentModalOpen] = useState(false);
   const [assigningIndent, setAssigningIndent] = useState<any | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<any | null>(null);
+  const [breakdownTrip, setBreakdownTrip] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState<'indents' | 'trips'>('indents');
   const [statusFilter, setStatusFilter] = useState<TripStatusFilter>('ALL');
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
@@ -130,6 +132,12 @@ export default function TripsPage() {
   };
 
   const getLegBadge = (legType?: string, serviceScope?: string) => {
+    if (legType === "RescueLeg") {
+      return <span className="inline-flex items-center px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-300 rounded-md text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">Rescue Leg</span>;
+    }
+    if (legType === "BreakdownLeg1") {
+      return <span className="inline-flex items-center px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">Breakdown Leg 1</span>;
+    }
     if (legType === "InboundLeg1" || serviceScope === "SourceToHub") {
       return <span className="inline-flex items-center px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">Leg 1</span>;
     }
@@ -722,6 +730,11 @@ export default function TripsPage() {
                         <div className="font-mono font-bold text-[12px] text-slate-800">
                           {trip.vehicle?.vehicleNumber || "Unassigned"}
                         </div>
+                        {trip.previousVehicleNumber && (
+                          <div className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded inline-block mt-0.5">
+                            Rescued from {trip.previousVehicleNumber}
+                          </div>
+                        )}
                         <div className="text-[11.5px] text-slate-500 mt-0.5">
                           {trip.driver?.name || "No Driver"}
                           {trip.driver?.phone ? ` · ${trip.driver.phone}` : ""}
@@ -780,6 +793,16 @@ export default function TripsPage() {
                                   className="p-1.5 bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 rounded-lg transition-colors disabled:opacity-50"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {['Assigned', 'In_Transit', 'InTransit', 'Started', 'Active'].includes(trip.status) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setBreakdownTrip(trip); }}
+                                  title="Report Breakdown & Transfer Goods to Rescue Truck"
+                                  className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg transition-colors"
+                                >
+                                  <AlertTriangle className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </>
@@ -975,6 +998,26 @@ export default function TripsPage() {
               <RouteTrack stages={TRIP_STAGES} currentIdx={getStageIdx(selectedTrip)} />
             </div>
 
+            {(selectedTrip.isBreakdown || selectedTrip.previousVehicleNumber) && (
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 space-y-1 text-xs text-rose-900">
+                <div className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  Breakdown &amp; Rescue Transshipment Recorded
+                </div>
+                {selectedTrip.previousVehicleNumber && (
+                  <div>
+                    Transferred From: <strong className="font-mono">{selectedTrip.previousVehicleNumber}</strong> → <strong className="font-mono">{selectedTrip.vehicle?.vehicleNumber}</strong>
+                  </div>
+                )}
+                {selectedTrip.breakdownLocation && (
+                  <div>Spot: <strong>{selectedTrip.breakdownLocation}</strong></div>
+                )}
+                {selectedTrip.breakdownReason && (
+                  <div>Reason: {selectedTrip.breakdownReason}</div>
+                )}
+              </div>
+            )}
+
             {/* E-Way Bill Compliance Strip */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
               <div>
@@ -1017,6 +1060,19 @@ export default function TripsPage() {
                   <a href={`/driver/trip/${selectedTrip.id}`} target="_blank" rel="noopener noreferrer" className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5">
                     <Smartphone className="w-4 h-4" /> Driver Console
                   </a>
+                  {['Assigned', 'In_Transit', 'InTransit', 'Started', 'Active'].includes(selectedTrip.status) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedTrip;
+                        setSelectedTrip(null);
+                        setBreakdownTrip(target);
+                      }}
+                      className="col-span-2 py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 border border-rose-200 font-bold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <AlertTriangle className="w-4 h-4" /> Report Breakdown &amp; Transfer to Rescue Truck
+                    </button>
+                  )}
                 </>
               )}
               <Link href="/trips/charges" className="py-2.5 px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold flex items-center justify-center gap-1.5">
@@ -1029,6 +1085,16 @@ export default function TripsPage() {
           </div>
         )}
       </SlideOver>
+
+      {/* Slide-over: Breakdown & Rescue Truck Transfer */}
+      <BreakdownTransferModal
+        trip={breakdownTrip}
+        onClose={() => setBreakdownTrip(null)}
+        onSuccess={() => {
+          setBreakdownTrip(null);
+          loadData(true);
+        }}
+      />
     </div>
   );
 }

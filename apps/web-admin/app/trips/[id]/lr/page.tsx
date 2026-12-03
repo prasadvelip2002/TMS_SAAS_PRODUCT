@@ -164,6 +164,16 @@ export default function LorryReceiptPrint() {
                 {/* Previous: <td className="p-2 text-sm">{trip.vendor?.name || 'Transitflow Own Fleet'}</td> */}
                 <td className="p-2 text-sm">{trip.vendor?.name || 'LogiPulse Own Fleet'}</td>
               </tr>
+              {trip.previousVehicleNumber && (
+                <tr className="border-t border-slate-400 bg-amber-50">
+                  <th className="p-2 border-r border-slate-400 text-[11px] uppercase text-amber-800">Rescue Transshipment</th>
+                  <td colSpan={3} className="p-2 text-xs font-semibold text-amber-950">
+                    Goods transferred en-route from broken-down vehicle <span className="font-mono font-bold">{trip.previousVehicleNumber}</span>
+                    {trip.breakdownLocation ? ` at ${trip.breakdownLocation}` : ""}
+                    {trip.breakdownReason ? ` (${trip.breakdownReason})` : ""}.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

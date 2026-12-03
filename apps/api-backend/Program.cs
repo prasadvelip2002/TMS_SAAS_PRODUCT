@@ -239,6 +239,13 @@ using (var scope = app.Services.CreateScope())
             ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPartBUpdatedAt"" timestamp with time zone;
             ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillVehicleHistoryJson"" text;
             ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPdfUrl"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""IsBreakdown"" boolean DEFAULT false;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownLocation"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownReason"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownOdometerKm"" numeric;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""PreviousVehicleNumber"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""TransshipmentCharges"" numeric;
 
             ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""IrnNumber"" text;
             ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckNumber"" text;

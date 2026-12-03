@@ -20,11 +20,13 @@ namespace api_backend.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly ITripService _tripService;
+        private readonly IWhatsAppService _whatsAppService;
 
-        public TripsController(ApplicationDbContext context, ITripService tripService)
+        public TripsController(ApplicationDbContext context, ITripService tripService, IWhatsAppService whatsAppService)
         {
             _context = context;
             _tripService = tripService;
+            _whatsAppService = whatsAppService;
         }
 
         // POST: api/Trips/Assign
@@ -392,6 +394,266 @@ namespace api_backend.Controllers
 
             await _context.SaveChangesAsync();
             return Ok(trip);
+        }
+
+        // POST: api/Trips/5/breakdown-transfer
+        [HttpPost("{id}/breakdown-transfer")]
+        public async Task<IActionResult> ReportBreakdownAndTransfer(int id, [FromBody] BreakdownTransferRequest request)
+        {
+            var trip = await _context.Trips
+                .Include(t => t.Indent)
+                    .ThenInclude(i => i!.Customer)
+                .Include(t => t.Vehicle)
+                .Include(t => t.Driver)
+                .Include(t => t.Vendor)
+                .FirstOrDefaultAsync(t => t.Id == id);
+
+            if (trip == null) return NotFound(new { message = "Trip not found." });
+
+            if (string.IsNullOrWhiteSpace(request.BreakdownLocation) || string.IsNullOrWhiteSpace(request.BreakdownReason))
+            {
+                return BadRequest(new { message = "Breakdown location and reason are required." });
+            }
+
+            if (request.RescueVehicleId <= 0 || request.RescueDriverId <= 0)
+            {
+                return BadRequest(new { message = "Both a Rescue Vehicle and Rescue Driver must be selected." });
+            }
+
+            if (trip.VehicleId == request.RescueVehicleId)
+            {
+                return BadRequest(new { message = "Rescue Vehicle must be different from the broken-down vehicle." });
+            }
+
+            var rescueVehicle = await _context.Vehicles.FindAsync(request.RescueVehicleId);
+            if (rescueVehicle == null) return BadRequest(new { message = "Rescue vehicle not found." });
+
+            var rescueDriver = await _context.Drivers.FindAsync(request.RescueDriverId);
+            if (rescueDriver == null) return BadRequest(new { message = "Rescue driver not found." });
+
+            var oldVehicle = trip.Vehicle;
+            var oldVehicleNum = oldVehicle?.VehicleNumber ?? "Unassigned";
+            var now = DateTime.UtcNow;
+
+            if (request.MarkOldVehicleMaintenance && oldVehicle != null)
+            {
+                oldVehicle.Status = "Maintenance";
+                _context.Entry(oldVehicle).State = EntityState.Modified;
+            }
+
+            // Append GST E-Way Bill Part-B Transshipment / Breakdown audit entry
+            var history = ParseEwbHistory(trip.EwayBillVehicleHistoryJson);
+            DateTime? updatedValidUntil = request.ExtendEwbValidUntil.HasValue
+                ? DateTime.SpecifyKind(request.ExtendEwbValidUntil.Value, DateTimeKind.Utc)
+                : trip.EwayBillValidUntil;
+
+            history.Add(new EwbHistoryEntry
+            {
+                action = "Breakdown Transshipment (Part-B Updated)",
+                vehicleNumber = rescueVehicle.VehicleNumber,
+                updatedAt = now,
+                reason = $"{request.BreakdownReason.Trim()} (From {oldVehicleNum})",
+                place = request.BreakdownLocation.Trim(),
+                validUntil = updatedValidUntil
+            });
+            var serializedHistory = JsonSerializer.Serialize(history);
+
+            Trip targetTrip;
+            bool isSplitLeg = string.Equals(request.Mode, "CreateRescueLeg", StringComparison.OrdinalIgnoreCase);
+
+            if (isSplitLeg)
+            {
+                // Keep original trip for Vendor 1 partial settlement, move customer billing to Rescue Leg
+                decimal? preservedCustomerRate = (trip.CustomerRate.HasValue && trip.CustomerRate.Value > 0)
+                    ? trip.CustomerRate.Value
+                    : trip.Indent?.CustomerRate;
+
+                trip.IsBreakdown = true;
+                trip.BreakdownLocation = request.BreakdownLocation.Trim();
+                trip.BreakdownReason = request.BreakdownReason.Trim();
+                trip.BreakdownAt = now;
+                trip.BreakdownOdometerKm = request.BreakdownOdometerKm;
+                trip.LegType = "BreakdownLeg1";
+                trip.Status = "Closed";
+                trip.CustomerRate = 0; // Prevent double customer billing on aborted truck leg
+
+                if (request.OriginalVendorProRataFreight.HasValue && request.OriginalVendorProRataFreight.Value >= 0)
+                {
+                    trip.FreightCharges = request.OriginalVendorProRataFreight.Value;
+                    trip.SupplierRate = request.OriginalVendorProRataFreight.Value;
+                    trip.BalanceAmount = Math.Max(0, request.OriginalVendorProRataFreight.Value - trip.AdvanceAmount);
+                }
+                _context.Entry(trip).State = EntityState.Modified;
+
+                decimal rescueRate = request.RescueFreightCharges ?? 0;
+                decimal rescueAdv = request.RescueAdvanceAmount ?? 0;
+
+                targetTrip = new Trip
+                {
+                    IndentId = trip.IndentId,
+                    ParentTripId = trip.Id,
+                    LegType = "RescueLeg",
+                    ServiceScope = trip.ServiceScope ?? "EntireRoute",
+                    BranchId = trip.BranchId ?? trip.Indent?.BranchId,
+                    TenantId = trip.TenantId,
+                    CompanyId = trip.CompanyId,
+                    VendorId = request.RescueVendorId,
+                    VehicleId = rescueVehicle.Id,
+                    DriverId = rescueDriver.Id,
+                    LRNumber = trip.LRNumber,
+                    LRGenerationType = trip.LRGenerationType,
+                    BookingType = "Fixed",
+                    FixedRate = rescueRate,
+                    FreightCharges = rescueRate,
+                    SupplierRate = rescueRate,
+                    AdvanceAmount = rescueAdv,
+                    BalanceAmount = Math.Max(0, rescueRate - rescueAdv),
+                    CustomerRate = preservedCustomerRate,
+                    SupplierPaymentTo = request.RescueVendorId.HasValue ? "Vendor" : "Driver",
+                    Status = "In_Transit",
+                    TripStartDate = now,
+                    PreviousVehicleNumber = oldVehicleNum,
+                    BreakdownLocation = request.BreakdownLocation.Trim(),
+                    BreakdownReason = $"Rescue transfer from {oldVehicleNum}: {request.BreakdownReason.Trim()}",
+                    BreakdownAt = now,
+                    TransshipmentCharges = request.TransshipmentCharges,
+                    EwayBillNumber = trip.EwayBillNumber,
+                    EwayBillGeneratedAt = trip.EwayBillGeneratedAt,
+                    EwayBillValidUntil = updatedValidUntil,
+                    EwayBillConsignmentValue = trip.EwayBillConsignmentValue,
+                    EwayBillDocumentNo = trip.EwayBillDocumentNo,
+                    EwayBillIrn = trip.EwayBillIrn,
+                    EwayBillDistanceKm = trip.EwayBillDistanceKm,
+                    EwayBillPartBStatus = !string.IsNullOrWhiteSpace(trip.EwayBillNumber) ? "Updated" : trip.EwayBillPartBStatus,
+                    EwayBillPartBUpdatedAt = !string.IsNullOrWhiteSpace(trip.EwayBillNumber) ? now : trip.EwayBillPartBUpdatedAt,
+                    EwayBillVehicleHistoryJson = serializedHistory,
+                    EwayBillPdfUrl = trip.EwayBillPdfUrl
+                };
+                _context.Trips.Add(targetTrip);
+            }
+            else
+            {
+                // Swap Truck & Driver on the Same Trip (Own Fleet / Single Payout)
+                trip.PreviousVehicleNumber = oldVehicleNum;
+                trip.IsBreakdown = true;
+                trip.BreakdownLocation = request.BreakdownLocation.Trim();
+                trip.BreakdownReason = request.BreakdownReason.Trim();
+                trip.BreakdownAt = now;
+                trip.BreakdownOdometerKm = request.BreakdownOdometerKm;
+                if (request.TransshipmentCharges.HasValue)
+                {
+                    trip.TransshipmentCharges = (trip.TransshipmentCharges ?? 0) + request.TransshipmentCharges.Value;
+                }
+                trip.VehicleId = rescueVehicle.Id;
+                trip.DriverId = rescueDriver.Id;
+                if (request.RescueVendorId.HasValue)
+                {
+                    trip.VendorId = request.RescueVendorId.Value;
+                }
+                if (request.ExtendEwbValidUntil.HasValue)
+                {
+                    trip.EwayBillValidUntil = updatedValidUntil;
+                }
+                if (!string.IsNullOrWhiteSpace(trip.EwayBillNumber))
+                {
+                    trip.EwayBillPartBStatus = "Updated";
+                    trip.EwayBillPartBUpdatedAt = now;
+                }
+                trip.EwayBillVehicleHistoryJson = serializedHistory;
+                if (trip.Status == "Pending Assignment")
+                {
+                    trip.Status = "In_Transit";
+                }
+                _context.Entry(trip).State = EntityState.Modified;
+                targetTrip = trip;
+            }
+
+            await _context.SaveChangesAsync();
+
+            // Detach live GPS tracker from old broken-down vehicle and bind to rescue truck
+            try
+            {
+                if (oldVehicle != null)
+                {
+                    var oldLoc = await _context.VehicleCurrentLocations
+                        .IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(v => v.VehicleId == oldVehicle.Id && v.TripId == trip.Id);
+                    if (oldLoc != null)
+                    {
+                        oldLoc.TripId = null;
+                        oldLoc.TrackingStatus = "OFFLINE";
+                        _context.Entry(oldLoc).State = EntityState.Modified;
+                    }
+                }
+
+                var rescueLoc = await _context.VehicleCurrentLocations
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(v => v.VehicleId == rescueVehicle.Id);
+                if (rescueLoc != null)
+                {
+                    rescueLoc.TripId = targetTrip.Id;
+                    rescueLoc.DriverId = rescueDriver.Id;
+                    rescueLoc.LastLocationAt = now;
+                    _context.Entry(rescueLoc).State = EntityState.Modified;
+                }
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Breakdown GPS Rebind Notice]: {ex.Message}");
+            }
+
+            // Send WhatsApp alerts to Rescue Driver & Customer (non-blocking)
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(rescueDriver.Phone))
+                {
+                    var driverMsg = $"🚨 *RESCUE TRIP ASSIGNED (TRP-{1000 + targetTrip.Id})*\n" +
+                        $"Pick up transshipped cargo from *{oldVehicleNum}* at *{request.BreakdownLocation}*.\n" +
+                        $"Route: *{trip.Indent?.Source} → {trip.Indent?.Destination}*\n" +
+                        $"Rescue Truck: *{rescueVehicle.VehicleNumber}*" +
+                        (!string.IsNullOrWhiteSpace(targetTrip.EwayBillNumber) ? $"\nE-Way Bill: *{targetTrip.EwayBillNumber}* (Part-B Updated)" : "");
+                    await _whatsAppService.SendMessageAsync(new WhatsAppSendRequest
+                    {
+                        PhoneNumber = rescueDriver.Phone,
+                        RecipientName = rescueDriver.Name,
+                        TemplateName = "RescueDispatchAlert",
+                        Message = driverMsg,
+                        RelatedTripId = targetTrip.Id
+                    });
+                }
+
+                var customer = trip.Indent?.Customer;
+                if (customer != null && !string.IsNullOrWhiteSpace(customer.Phone))
+                {
+                    var custMsg = $"🚛 *LogiPulse Transit Update (TRP-{1000 + targetTrip.Id})*\n" +
+                        $"Due to a vehicle breakdown ({request.BreakdownReason}) near *{request.BreakdownLocation}*, cargo has been safely transferred from *{oldVehicleNum}* to rescue truck *{rescueVehicle.VehicleNumber}* (Driver: {rescueDriver.Name})." +
+                        (!string.IsNullOrWhiteSpace(targetTrip.EwayBillNumber) ? $"\nE-Way Bill *{targetTrip.EwayBillNumber}* Part-B has been updated." : "");
+                    await _whatsAppService.SendMessageAsync(new WhatsAppSendRequest
+                    {
+                        PhoneNumber = customer.Phone,
+                        RecipientName = customer.Name,
+                        TemplateName = "BreakdownRescueUpdate",
+                        Message = custMsg,
+                        RelatedTripId = targetTrip.Id
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Breakdown WhatsApp Notice]: {ex.Message}");
+            }
+
+            return Ok(new
+            {
+                message = isSplitLeg
+                    ? $"Breakdown logged and Rescue Leg TRP-{1000 + targetTrip.Id} created with {rescueVehicle.VehicleNumber}."
+                    : $"Breakdown logged and Trip TRP-{1000 + targetTrip.Id} transferred to rescue truck {rescueVehicle.VehicleNumber}.",
+                mode = isSplitLeg ? "CreateRescueLeg" : "SwapSameTrip",
+                originalTripId = trip.Id,
+                activeTripId = targetTrip.Id,
+                activeTrip = targetTrip
+            });
         }
 
         private class EwbHistoryEntry

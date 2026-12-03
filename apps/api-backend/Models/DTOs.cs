@@ -54,4 +54,21 @@ namespace api_backend.Models
     {
         public required string Status { get; set; }
     }
+
+    public class BreakdownTransferRequest
+    {
+        public string Mode { get; set; } = "SwapSameTrip"; // SwapSameTrip, CreateRescueLeg
+        public required string BreakdownLocation { get; set; }
+        public required string BreakdownReason { get; set; }
+        public decimal? BreakdownOdometerKm { get; set; }
+        public bool MarkOldVehicleMaintenance { get; set; } = true;
+        public int? RescueVendorId { get; set; }
+        public int RescueVehicleId { get; set; }
+        public int RescueDriverId { get; set; }
+        public decimal? RescueFreightCharges { get; set; }
+        public decimal? RescueAdvanceAmount { get; set; }
+        public decimal? OriginalVendorProRataFreight { get; set; }
+        public decimal? TransshipmentCharges { get; set; }
+        public DateTime? ExtendEwbValidUntil { get; set; }
+    }
 }
