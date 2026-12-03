@@ -35,7 +35,7 @@ const DEFAULT_FORM = {
   state: "",
   pan: "",
   creditLimit: 0,
-  paymentTerms: "Net 30",
+  paymentTerms: "Advance",
   contactPerson: "",
   code: "",
   rateContract: "",
@@ -60,10 +60,13 @@ export default function SpotCustomersPage() {
       c.name?.toLowerCase().includes(q) ||
       c.code?.toLowerCase().includes(q) ||
       c.gstin?.toLowerCase().includes(q) ||
+      c.pan?.toLowerCase().includes(q) ||
       c.phone?.toLowerCase().includes(q) ||
+      c.email?.toLowerCase().includes(q) ||
       c.city?.toLowerCase().includes(q) ||
       c.state?.toLowerCase().includes(q) ||
       c.contactPerson?.toLowerCase().includes(q) ||
+      c.paymentTerms?.toLowerCase().includes(q) ||
       c.status?.toLowerCase().includes(q)
     );
   });
@@ -100,21 +103,48 @@ export default function SpotCustomersPage() {
     } catch { /* keep optimistic code */ }
   };
 
+  const handleGstinChange = (raw: string) => {
+    const cleaned = raw.toUpperCase().replace(/\s+/g, "");
+    setFormData((prev) => {
+      const prevAutoPan = prev.gstin.length === 15 ? prev.gstin.slice(2, 12) : "";
+      const shouldAutoFillPan =
+        cleaned.length === 15 && (!prev.pan || prev.pan === prevAutoPan);
+      return {
+        ...prev,
+        gstin: cleaned,
+        pan: shouldAutoFillPan ? cleaned.slice(2, 12) : prev.pan,
+      };
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    const payload = {
+      ...formData,
+      name: formData.name.trim(),
+      gstin: formData.gstin.trim().toUpperCase(),
+      pan: formData.pan.trim().toUpperCase(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+      contactPerson: formData.contactPerson.trim(),
+      city: formData.city.trim(),
+      state: formData.state.trim(),
+      address: formData.address.trim(),
+      paymentTerms: formData.paymentTerms || "Advance",
+    };
     try {
       if (formData.id > 0) {
         // Edit
         await fetchApi(`/Customers/${formData.id}`, {
           method: "PUT",
-          body: JSON.stringify(formData),
+          body: JSON.stringify(payload),
         });
       } else {
         // Create
         await fetchApi("/Customers", {
           method: "POST",
-          body: JSON.stringify({ ...formData, id: undefined }), // Let backend assign ID
+          body: JSON.stringify({ ...payload, id: undefined }), // Let backend assign ID
         });
       }
       setFormData(DEFAULT_FORM);
@@ -140,7 +170,7 @@ export default function SpotCustomersPage() {
       state: c.state || "",
       pan: c.pan || "",
       creditLimit: c.creditLimit || 0,
-      paymentTerms: c.paymentTerms || "Net 30",
+      paymentTerms: c.paymentTerms || "Advance",
       contactPerson: c.contactPerson || "",
       code: c.code || "",
       rateContract: c.rateContract || "",
@@ -190,7 +220,7 @@ export default function SpotCustomersPage() {
           <Search className="w-5 h-5 text-slate-400 shrink-0" />
           <input 
             type="text" 
-            placeholder="Search customers by name, phone, code, city, GSTIN..." 
+            placeholder="Search customers by name, phone, email, code, city, GSTIN..." 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-transparent border-none focus:outline-none text-sm text-slate-700 font-medium placeholder:text-slate-400 py-2 sm:py-2.5 min-w-0"
@@ -252,13 +282,25 @@ export default function SpotCustomersPage() {
         </div>
       ) : viewMode === 'list' ? (
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/50 overflow-hidden">
-          <ProtoTable headers={["CODE", "CUSTOMER", "GSTIN", "RATE CONTRACT", "STATUS", "ACTIONS"]}>
+          <ProtoTable headers={["CODE", "CUSTOMER", "CONTACT", "GSTIN / PAN", "TERMS", "STATUS", "ACTIONS"]}>
             {filteredCustomers.map((c) => (
               <tr key={c.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(c)}>
-                <Td className="font-mono text-[12px]">{c.code || "—"}</Td>
-                <Td>{c.name}</Td>
-                <Td className="font-mono text-[12px]">{c.gstin || "—"}</Td>
-                <Td className="text-[12px] text-muted-text font-medium">{c.rateContract || "Draft"}</Td>
+                <Td className="font-mono text-[12px] whitespace-nowrap">{c.code || "—"}</Td>
+                <Td>
+                  <div className="font-semibold text-slate-900">{c.name}</div>
+                  {(c.city || c.state) && (
+                    <div className="text-[11px] text-slate-500">{[c.city, c.state].filter(Boolean).join(", ")}</div>
+                  )}
+                </Td>
+                <Td>
+                  <div className="text-[12.5px] font-medium text-slate-700 whitespace-nowrap">{c.phone || "—"}</div>
+                  {c.email && <div className="text-[11px] text-slate-500 truncate max-w-[180px]">{c.email}</div>}
+                </Td>
+                <Td className="font-mono text-[12px]">
+                  <div className="text-slate-700">{c.gstin || "Unregistered"}</div>
+                  {c.pan && <div className="text-[11px] text-slate-400">PAN: {c.pan}</div>}
+                </Td>
+                <Td className="text-[12px] text-slate-600 font-medium whitespace-nowrap">{c.paymentTerms || "Advance"}</Td>
                 <Td>{getStatusBadge(c.status)}</Td>
                 <Td>
                   <button 
@@ -328,12 +370,12 @@ export default function SpotCustomersPage() {
           />
           
           {/* Slide-over Panel */}
-          <div className="relative w-full sm:max-w-md bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out border-l border-slate-200">
+          <div className="relative w-full sm:max-w-lg bg-white h-full shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out border-l border-slate-200">
              {/* Form Header */}
              <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                <div>
-                 <h3 className="font-bold text-base sm:text-lg text-slate-900 tracking-tight">{formData.id > 0 ? "Edit Customer" : "New Customer"}</h3>
-                 <p className="text-[12px] sm:text-[13px] font-medium text-slate-500 mt-0.5">{formData.id > 0 ? "Update details" : "Create a new customer profile"}</p>
+                 <h3 className="font-bold text-base sm:text-lg text-slate-900 tracking-tight">{formData.id > 0 ? "Edit Spot Customer" : "New Spot Customer"}</h3>
+                 <p className="text-[12px] sm:text-[13px] font-medium text-slate-500 mt-0.5">{formData.id > 0 ? "Update one-off customer KYC & billing details" : "Add one-off customer profile for spot bookings & billing"}</p>
                </div>
                <button 
                  onClick={() => setIsFormOpen(false)} 
@@ -347,7 +389,7 @@ export default function SpotCustomersPage() {
              <div className="flex-1 overflow-y-auto p-4 sm:p-6 touch-scroll custom-table-scroll">
                <form id="customerForm" onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
                   <div>
-                    <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Customer Name</label>
+                    <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Customer Name *</label>
                     <input required value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="e.g. ABC Cement Ltd" />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -364,18 +406,42 @@ export default function SpotCustomersPage() {
                       </select>
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">GSTIN</label>
-                    <input required value={formData.gstin} onChange={e => setFormData({...formData, gstin: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="GST number" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">GSTIN (Optional)</label>
+                      <input maxLength={15} value={formData.gstin} onChange={e => handleGstinChange(e.target.value)} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" placeholder="Leave blank if unregistered" />
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">PAN</label>
+                      <input maxLength={10} value={formData.pan} onChange={e => setFormData({...formData, pan: e.target.value.toUpperCase()})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" placeholder="Auto from GSTIN or manual" />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 -mt-2">Leave GSTIN blank for unregistered B2C shippers. Entering a 15-digit GSTIN auto-fills PAN.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Phone *</label>
+                      <input required type="tel" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="Phone number" />
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Email</label>
+                      <input type="email" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="accounts@company.com" />
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Phone</label>
-                      <input required value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="Phone number" />
-                    </div>
-                    <div>
                       <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Contact Person</label>
                       <input value={formData.contactPerson} onChange={e => setFormData({...formData, contactPerson: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="e.g. Ramesh" />
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Payment Terms</label>
+                      <select value={formData.paymentTerms} onChange={e => setFormData({...formData, paymentTerms: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm">
+                        <option value="Advance">100% Advance</option>
+                        <option value="Immediate">Immediate</option>
+                        <option value="On Delivery">On Delivery (POD)</option>
+                        <option value="Net 7">Net 7</option>
+                        <option value="Net 15">Net 15</option>
+                        <option value="Net 30">Net 30</option>
+                      </select>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
