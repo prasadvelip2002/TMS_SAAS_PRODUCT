@@ -409,9 +409,8 @@ export default function TripsPage() {
         <button
           type="button"
           onClick={() => setActiveTab('indents')}
-          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${
-            activeTab === 'indents' ? 'bg-blue-50/70 border-blue-300 ring-2 ring-blue-500/10' : 'bg-white border-slate-200 hover:border-blue-200'
-          }`}
+          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${activeTab === 'indents' ? 'bg-blue-50/70 border-blue-300 ring-2 ring-blue-500/10' : 'bg-white border-slate-200 hover:border-blue-200'
+            }`}
         >
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Pending Indents</span>
@@ -424,9 +423,8 @@ export default function TripsPage() {
         <button
           type="button"
           onClick={() => { setActiveTab('trips'); setStatusFilter(statusFilter === 'PENDING_ASSIGNMENT' ? 'ALL' : 'PENDING_ASSIGNMENT'); }}
-          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${
-            activeTab === 'trips' && statusFilter === 'PENDING_ASSIGNMENT' ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-500/15' : 'bg-white border-slate-200 hover:border-amber-200'
-          }`}
+          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${activeTab === 'trips' && statusFilter === 'PENDING_ASSIGNMENT' ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-500/15' : 'bg-white border-slate-200 hover:border-amber-200'
+            }`}
         >
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Awaiting Fleet</span>
@@ -439,9 +437,8 @@ export default function TripsPage() {
         <button
           type="button"
           onClick={() => { setActiveTab('trips'); setStatusFilter(statusFilter === 'IN_TRANSIT' ? 'ALL' : 'IN_TRANSIT'); }}
-          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${
-            activeTab === 'trips' && statusFilter === 'IN_TRANSIT' ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/15' : 'bg-white border-slate-200 hover:border-sky-200'
-          }`}
+          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${activeTab === 'trips' && statusFilter === 'IN_TRANSIT' ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/15' : 'bg-white border-slate-200 hover:border-sky-200'
+            }`}
         >
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>In Transit</span>
@@ -454,9 +451,8 @@ export default function TripsPage() {
         <button
           type="button"
           onClick={() => { setActiveTab('trips'); setStatusFilter(statusFilter === 'DELIVERED' ? 'ALL' : 'DELIVERED'); }}
-          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${
-            activeTab === 'trips' && statusFilter === 'DELIVERED' ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-500/15' : 'bg-white border-slate-200 hover:border-purple-200'
-          }`}
+          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs ${activeTab === 'trips' && statusFilter === 'DELIVERED' ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-500/15' : 'bg-white border-slate-200 hover:border-purple-200'
+            }`}
         >
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>POD / Delivered</span>
@@ -469,9 +465,8 @@ export default function TripsPage() {
         <button
           type="button"
           onClick={() => { setActiveTab('trips'); setStatusFilter(statusFilter === 'CLOSED' ? 'ALL' : 'CLOSED'); }}
-          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs col-span-2 sm:col-span-1 ${
-            activeTab === 'trips' && statusFilter === 'CLOSED' ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/15' : 'bg-white border-slate-200 hover:border-emerald-200'
-          }`}
+          className={`text-left rounded-2xl border p-4 transition-all shadow-2xs col-span-2 sm:col-span-1 ${activeTab === 'trips' && statusFilter === 'CLOSED' ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/15' : 'bg-white border-slate-200 hover:border-emerald-200'
+            }`}
         >
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Closed &amp; Billed</span>
@@ -518,11 +513,10 @@ export default function TripsPage() {
               <button
                 key={chip.id}
                 onClick={() => setStatusFilter(chip.id as TripStatusFilter)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
-                  statusFilter === chip.id
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${statusFilter === chip.id
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
               >
                 {chip.label}
               </button>
@@ -707,10 +701,19 @@ export default function TripsPage() {
                             {trip.indent?.source || "—"} <span className="text-slate-300">→</span> {trip.indent?.destination || "—"}
                           </div>
                         )}
-                        {(trip.indent?.material || trip.lrNumber) && (
-                          <div className="text-[10.5px] text-slate-400 mt-0.5">
-                            {trip.indent?.material ? `${trip.indent.material} (${trip.indent.weight}T)` : ""}
-                            {trip.lrNumber ? `${trip.indent?.material ? " · " : ""}LR: ${trip.lrNumber}` : ""}
+                        {(trip.indent?.material || trip.lrNumber || trip.ewayBillNumber) && (
+                          <div className="text-[10.5px] text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            {trip.indent?.material && <span>{trip.indent.material} ({trip.indent.weight}T)</span>}
+                            {trip.lrNumber && <span>· LR: {trip.lrNumber}</span>}
+                            {trip.ewayBillNumber && (
+                              <span className={`px-1.5 py-0.2 rounded font-mono font-semibold border ${
+                                trip.ewayBillValidUntil && new Date(trip.ewayBillValidUntil).getTime() < Date.now() && !['Delivered','Completed','Closed'].includes(trip.status)
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-blue-50 text-blue-700 border-blue-200'
+                              }`}>
+                                EWB: {trip.ewayBillNumber}
+                              </span>
+                            )}
                           </div>
                         )}
                       </Td>
@@ -970,6 +973,39 @@ export default function TripsPage() {
 
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <RouteTrack stages={TRIP_STAGES} currentIdx={getStageIdx(selectedTrip)} />
+            </div>
+
+            {/* E-Way Bill Compliance Strip */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">GST E-Way Bill</div>
+                <div className="font-mono font-bold text-slate-900 text-xs mt-0.5">
+                  {selectedTrip.ewayBillNumber || "Not Attached"}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {selectedTrip.ewayBillValidUntil
+                    ? `Valid till ${new Date(selectedTrip.ewayBillValidUntil).toLocaleString('en-IN')}`
+                    : (selectedTrip.ewayBillConsignmentValue > 50000 ? "Mandatory (> ₹50,000)" : "Manage Part-B / Validity")}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Link
+                  href={`/trips/eway-bills?tripId=${selectedTrip.id}`}
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 border border-blue-200 font-bold text-[11px] transition-colors"
+                >
+                  {selectedTrip.ewayBillNumber ? "Manage EWB" : "+ Add EWB"}
+                </Link>
+                {selectedTrip.ewayBillNumber && (
+                  <a
+                    href={`/trips/${selectedTrip.id}/eway-bill`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold text-[11px]"
+                  >
+                    Print
+                  </a>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-2">

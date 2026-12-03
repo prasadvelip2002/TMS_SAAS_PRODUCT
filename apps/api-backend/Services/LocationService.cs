@@ -984,7 +984,12 @@ namespace api_backend.Services
                 CurrentLng = currentLoc?.Longitude ?? srcCoords.Lng,
                 Speed = currentLoc?.Speed ?? 0.0,
                 Eta = eta,
-                PodMagicLinkToken = trip.PODMagicLinkToken
+                PodMagicLinkToken = trip.PODMagicLinkToken,
+                LrNumber = trip.LRNumber,
+                EwayBillNumber = trip.EwayBillNumber,
+                EwayBillValidUntil = trip.EwayBillValidUntil,
+                EwayBillPartBStatus = trip.EwayBillPartBStatus,
+                EwayBillPdfUrl = trip.EwayBillPdfUrl
             };
         }
 

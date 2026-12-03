@@ -76,6 +76,9 @@ function AssignmentContent() {
     supplierPaymentTo: "Vendor",
     startingKM: "",
     tripStartDate: new Date().toISOString().split('T')[0],
+    ewayBillNumber: "",
+    ewayBillConsignmentValue: "",
+    ewayBillValidUntil: "",
   });
 
   const filteredIndents = useMemo(() => {
@@ -264,6 +267,9 @@ function AssignmentContent() {
         supplierPaymentTo: item.trip.supplierPaymentTo || (isVendorTrip ? "Vendor" : "Driver"),
         startingKM: item.trip.startingKM?.toString() || "",
         tripStartDate: item.trip.tripStartDate ? new Date(item.trip.tripStartDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        ewayBillNumber: item.trip.ewayBillNumber || "",
+        ewayBillConsignmentValue: item.trip.ewayBillConsignmentValue?.toString() || "",
+        ewayBillValidUntil: item.trip.ewayBillValidUntil ? new Date(item.trip.ewayBillValidUntil).toISOString().slice(0, 16) : "",
       });
     } else {
       setFleetMode('OWN');
@@ -279,6 +285,9 @@ function AssignmentContent() {
         supplierPaymentTo: "Driver",
         startingKM: "",
         tripStartDate: new Date().toISOString().split('T')[0],
+        ewayBillNumber: "",
+        ewayBillConsignmentValue: "",
+        ewayBillValidUntil: "",
       });
     }
     
@@ -385,7 +394,10 @@ function AssignmentContent() {
         advanceAmount: parseFloat(formData.advanceAmount || "0"),
         supplierPaymentTo: fleetMode === 'OWN' ? "Driver" : formData.supplierPaymentTo,
         startingKM: formData.startingKM ? parseFloat(formData.startingKM) : null,
-        tripStartDate: formData.tripStartDate ? new Date(formData.tripStartDate).toISOString() : new Date().toISOString()
+        tripStartDate: formData.tripStartDate ? new Date(formData.tripStartDate).toISOString() : new Date().toISOString(),
+        ewayBillNumber: formData.ewayBillNumber.trim() || null,
+        ewayBillConsignmentValue: formData.ewayBillConsignmentValue ? parseFloat(formData.ewayBillConsignmentValue) : null,
+        ewayBillValidUntil: formData.ewayBillValidUntil ? new Date(formData.ewayBillValidUntil).toISOString() : null
       };
 
       if (selectedIndent.tripId) {
@@ -955,6 +967,44 @@ function AssignmentContent() {
                       onChange={e => setFormData({...formData, tripStartDate: e.target.value})} 
                       className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-blue-500" 
                     />
+                  </div>
+                </div>
+
+                {/* GST E-Way Bill (Optional) */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    GST E-Way Bill (Optional at Dispatch)
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">12-Digit EWB No.</label>
+                      <input
+                        maxLength={12}
+                        value={formData.ewayBillNumber}
+                        onChange={e => setFormData({...formData, ewayBillNumber: e.target.value.replace(/\D/g, "")})}
+                        className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold bg-white"
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Goods Value (₹)</label>
+                      <input
+                        type="number"
+                        value={formData.ewayBillConsignmentValue}
+                        onChange={e => setFormData({...formData, ewayBillConsignmentValue: e.target.value})}
+                        className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white"
+                        placeholder="> 50000"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Valid Until</label>
+                      <input
+                        type="datetime-local"
+                        value={formData.ewayBillValidUntil}
+                        onChange={e => setFormData({...formData, ewayBillValidUntil: e.target.value})}
+                        className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-[11px] bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
 

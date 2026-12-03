@@ -241,3 +241,66 @@ export const notifyTripDriverWhatsApp = (tripId: number) => fetchApi(`/WhatsApp/
 });
 export const getWhatsAppShareLink = (phone: string, message: string) => fetchApi(`/WhatsApp/share-link?phone=${encodeURIComponent(phone)}&message=${encodeURIComponent(message)}`);
 
+// -- E-WAY BILL & GST E-INVOICE --
+export const getEwayBills = (branchId?: number) => {
+  const qs = branchId && branchId > 0 ? `?branchId=${branchId}` : '';
+  return fetchApi(`/Trips/eway-bills${qs}`);
+};
+export const updateTripEwayBill = (tripId: number, data: {
+  ewayBillNumber?: string;
+  ewayBillGeneratedAt?: string;
+  ewayBillValidUntil?: string;
+  ewayBillConsignmentValue?: number;
+  ewayBillDocumentNo?: string;
+  ewayBillIrn?: string;
+  ewayBillDistanceKm?: number;
+  ewayBillPartBStatus?: string;
+  vehicleNumber?: string;
+  reason?: string;
+  place?: string;
+  ewayBillPdfUrl?: string;
+}) => fetchApi(`/Trips/${tripId}/eway-bill`, {
+  method: 'PUT',
+  body: JSON.stringify(data),
+});
+export const extendTripEwayBill = (tripId: number, data: {
+  validUntil: string;
+  reason?: string;
+  place?: string;
+  remainingDistanceKm?: number;
+  vehicleNumber?: string;
+}) => fetchApi(`/Trips/${tripId}/eway-bill/extend`, {
+  method: 'POST',
+  body: JSON.stringify(data),
+});
+export const uploadTripDocument = async (file: File, tripId: number, documentType = 'EWayBill') => {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('entityType', 'Trip');
+  formData.append('entityId', String(tripId));
+  formData.append('documentType', documentType);
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('token');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch(`${getApiBaseUrl()}/Documents/Upload`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `Upload failed: ${res.status}`);
+  }
+  return res.json();
+};
+export const generateInvoiceEInvoice = (invoiceId: number, data?: {
+  irnNumber?: string;
+  ackNumber?: string;
+  ackDate?: string;
+}) => fetchApi(`/Finance/invoices/${invoiceId}/einvoice`, {
+  method: 'POST',
+  body: JSON.stringify(data || {}),
+});
+

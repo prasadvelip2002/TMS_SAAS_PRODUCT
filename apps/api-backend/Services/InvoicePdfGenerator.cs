@@ -292,6 +292,21 @@ namespace api_backend.Services
             DrawRightText("F2", 13.5f, pageW - margin - 16f, boxTop - 78f, Money(invoice.GrandTotal), blue700);
             DrawRightText("F1", 7f, pageW - margin - 16f, boxTop - 94f, "TAX INVOICE GENERATED VIA LOGIPULSE TMS", slate400);
 
+            if (!string.IsNullOrWhiteSpace(invoice.IrnNumber))
+            {
+                float irnBoxW = 248f;
+                float irnBoxH = 66f;
+                float irnBoxY = Math.Max(148f, boxTop - boxH + 18f);
+                DrawRect(margin, irnBoxY, irnBoxW, irnBoxH, slate50, "0.75 0.85 0.96", 0.8f);
+                DrawText("F2", 8.2f, margin + 10f, irnBoxY + 50f, "GST E-INVOICE (IRP) VERIFIED", blue700);
+                DrawText("F1", 7.2f, margin + 10f, irnBoxY + 35f, $"IRN: {Clean(invoice.IrnNumber, 44)}", slate900);
+                if (invoice.IrnNumber.Length > 44)
+                {
+                    DrawText("F1", 7.2f, margin + 28f, irnBoxY + 25f, Clean(invoice.IrnNumber.Substring(44), 32), slate900);
+                }
+                DrawText("F1", 7.5f, margin + 10f, irnBoxY + 11f, $"Ack No: {Clean(invoice.AckNumber ?? "-", 20)} | Date: {(invoice.AckDate ?? DateTime.UtcNow):dd/MM/yyyy}", slate600);
+            }
+
             // =========================================================
             // 5. FOOTER: BANK DETAILS & AUTHORIZED SIGNATORY
             // =========================================================

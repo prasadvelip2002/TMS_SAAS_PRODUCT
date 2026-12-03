@@ -227,6 +227,23 @@ using (var scope = app.Services.CreateScope())
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""Phone"" text;
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""GstNumber"" text;
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""IsHeadOffice"" boolean DEFAULT false;
+
+            -- E-Way Bill & GST E-Invoice Compliance Schema
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillGeneratedAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillValidUntil"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillConsignmentValue"" numeric;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillDocumentNo"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillIrn"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillDistanceKm"" integer;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPartBStatus"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPartBUpdatedAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillVehicleHistoryJson"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPdfUrl"" text;
+
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""IrnNumber"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckNumber"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckDate"" timestamp with time zone;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""EInvoiceStatus"" text;
         ");
         db.Database.ExecuteSqlRaw(@"
             UPDATE ""Trips"" t

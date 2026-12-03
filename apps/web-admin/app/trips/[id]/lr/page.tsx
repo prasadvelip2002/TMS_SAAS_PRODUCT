@@ -54,13 +54,25 @@ export default function LorryReceiptPrint() {
           <ArrowLeft className="w-4 h-4" />
           Back
         </button>
-        <button
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm"
-        >
-          <Printer className="w-4 h-4" />
-          Print / Save PDF
-        </button>
+        <div className="flex items-center gap-2">
+          {trip.ewayBillNumber && (
+            <a
+              href={`/trips/${trip.id}/eway-bill`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 text-xs font-bold shadow-sm"
+            >
+              Print EWB Slip
+            </a>
+          )}
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm"
+          >
+            <Printer className="w-4 h-4" />
+            Print / Save PDF
+          </button>
+        </div>
       </div>
 
       <div className="w-full max-w-[210mm] mx-auto bg-white shadow-lg print:shadow-none p-[20mm] print:p-[10mm]">
@@ -82,6 +94,11 @@ export default function LorryReceiptPrint() {
               <p className="text-sm"><strong>Trip Ref:</strong> TRP-{1000 + trip.id}</p>
               <p className="text-sm"><strong>Date:</strong> {date}</p>
               {trip.ewayBillNumber && <p className="text-xs font-mono"><strong>E-Way Bill:</strong> {trip.ewayBillNumber}</p>}
+              {trip.ewayBillValidUntil && (
+                <p className="text-[11px] text-slate-700">
+                  <strong>EWB Valid Till:</strong> {new Date(trip.ewayBillValidUntil).toLocaleString('en-IN')}
+                </p>
+              )}
             </div>
             {trip.legType === "InboundLeg1" && <p className="text-[10px] font-bold mt-2 uppercase text-slate-500">Leg 1: Inbound to Warehouse</p>}
             {trip.legType === "OutboundLeg2" && <p className="text-[10px] font-bold mt-2 uppercase text-slate-500">Leg 2: Outbound to OEM (TRP-{trip.parentTripId})</p>}

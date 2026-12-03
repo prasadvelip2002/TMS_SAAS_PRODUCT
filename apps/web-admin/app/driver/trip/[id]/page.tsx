@@ -25,6 +25,7 @@ import {
   Camera
 } from "lucide-react";
 import { fetchRoadRoute } from "@/lib/routing";
+import { getBackendOrigin } from "@/lib/api";
 
 export default function DriverTripMobilePage() {
   const params = useParams();
@@ -840,6 +841,62 @@ export default function DriverTripMobilePage() {
           {trip.material && (
             <div className="text-[11px] text-slate-400 pt-1">
               Cargo: <strong className="text-slate-200">{trip.material}</strong>
+            </div>
+          )}
+
+          {/* Road & GST Compliance Card (LR + E-Way Bill) */}
+          {(trip.lrNumber || trip.ewayBillNumber) && (
+            <div className="bg-slate-950/90 border border-blue-900/60 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
+                  Road &amp; GST Inspection Copy
+                </span>
+                {trip.ewayBillPartBStatus && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-950 text-blue-300 border border-blue-800">
+                    Part-B: {trip.ewayBillPartBStatus}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span className="text-slate-400 block">LR Number</span>
+                  <strong className="font-mono text-white">{trip.lrNumber || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">E-Way Bill No.</span>
+                  <strong className="font-mono text-emerald-300">{trip.ewayBillNumber || "—"}</strong>
+                </div>
+              </div>
+              {trip.ewayBillValidUntil && (
+                <div className="text-[10.5px] text-slate-300">
+                  Valid Until:{" "}
+                  <strong className={new Date(trip.ewayBillValidUntil).getTime() < Date.now() ? "text-rose-400" : "text-emerald-300"}>
+                    {new Date(trip.ewayBillValidUntil).toLocaleString("en-IN")}
+                  </strong>
+                </div>
+              )}
+              <div className="flex gap-2 pt-0.5">
+                {trip.ewayBillPdfUrl && (
+                  <a
+                    href={`${getBackendOrigin()}${trip.ewayBillPdfUrl}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> View EWB PDF
+                  </a>
+                )}
+                {trip.ewayBillNumber && (
+                  <a
+                    href={`/trips/${trip.tripId || resolvedTripId}/eway-bill`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1 border border-slate-700"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> EWB Slip
+                  </a>
+                )}
+              </div>
             </div>
           )}
         </div>

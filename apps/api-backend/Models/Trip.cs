@@ -45,6 +45,16 @@ namespace api_backend.Models
         public decimal? StartingKM { get; set; }
         public decimal? EndingKM { get; set; }
         public string? EwayBillNumber { get; set; }
+        public DateTime? EwayBillGeneratedAt { get; set; }
+        public DateTime? EwayBillValidUntil { get; set; }
+        public decimal? EwayBillConsignmentValue { get; set; }
+        public string? EwayBillDocumentNo { get; set; }
+        public string? EwayBillIrn { get; set; }
+        public int? EwayBillDistanceKm { get; set; }
+        public string? EwayBillPartBStatus { get; set; } // Pending, Updated, NotRequired
+        public DateTime? EwayBillPartBUpdatedAt { get; set; }
+        public string? EwayBillVehicleHistoryJson { get; set; }
+        public string? EwayBillPdfUrl { get; set; }
         public decimal? TollCharges { get; set; }
         public decimal? FuelAdvance { get; set; }
 

@@ -128,6 +128,11 @@ namespace api_backend.Services.Interfaces
         public double Speed { get; set; }
         public string Eta { get; set; } = "Calculating...";
         public string? PodMagicLinkToken { get; set; }
+        public string? LrNumber { get; set; }
+        public string? EwayBillNumber { get; set; }
+        public DateTime? EwayBillValidUntil { get; set; }
+        public string? EwayBillPartBStatus { get; set; }
+        public string? EwayBillPdfUrl { get; set; }
     }
 
     public class CustomerTrackingDto

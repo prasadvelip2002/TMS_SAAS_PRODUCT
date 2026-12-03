@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { fetchApi } from "@/lib/api";
+import { fetchApi, generateInvoiceEInvoice } from "@/lib/api";
 import { ProtoTable, Td } from "@/components/PrototypeUI";
 import { 
   Loader2, FileText, CheckSquare, Square, FilePlus, Search, Grid, List, 
@@ -33,6 +33,7 @@ function CustomerInvoicingContent() {
   const [customRates, setCustomRates] = useState<Record<number, number>>({});
   const [generating, setGenerating] = useState(false);
   const [payingInvoiceId, setPayingInvoiceId] = useState<number | null>(null);
+  const [generatingIrnId, setGeneratingIrnId] = useState<number | null>(null);
 
   useEffect(() => {
     loadBaseData();
@@ -263,6 +264,19 @@ function CustomerInvoicingContent() {
       alert("Failed to mark invoice as paid.");
     } finally {
       setPayingInvoiceId(null);
+    }
+  };
+
+  const handleGenerateEInvoice = async (inv: any) => {
+    setGeneratingIrnId(inv.id);
+    try {
+      const updated = await generateInvoiceEInvoice(inv.id);
+      setInvoices(prev => prev.map(item => item.id === inv.id ? { ...item, ...updated } : item));
+      alert(`✅ GST e-Invoice IRN generated for ${inv.invoiceNumber}!\nIRN: ${updated.irnNumber}`);
+    } catch (e: any) {
+      alert(e?.message || "Failed to generate GST e-Invoice IRN");
+    } finally {
+      setGeneratingIrnId(null);
     }
   };
 
@@ -520,6 +534,11 @@ function CustomerInvoicingContent() {
                         {inv.customer?.code && (
                           <div className="text-[11px] font-mono text-slate-400 font-normal">{inv.customer.code}</div>
                         )}
+                        {inv.irnNumber && (
+                          <div className="text-[10px] font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded inline-block mt-1">
+                            IRN Verified · Ack {inv.ackNumber || "OK"}
+                          </div>
+                        )}
                       </Td>
                       <Td className="text-xs">
                         {inv.dueDate ? (
@@ -560,6 +579,22 @@ function CustomerInvoicingContent() {
                           >
                             <FileText className="w-3.5 h-3.5 text-slate-500" /> PDF
                           </Link>
+
+                          {!inv.irnNumber && (
+                            <button
+                              onClick={() => handleGenerateEInvoice(inv)}
+                              disabled={generatingIrnId === inv.id}
+                              className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1 disabled:opacity-50"
+                              title="Generate GST e-Invoice IRN & QR code"
+                            >
+                              {generatingIrnId === inv.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-indigo-600" />
+                              ) : (
+                                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+                              )}
+                              e-Invoice
+                            </button>
+                          )}
 
                           <button 
                             onClick={() => handleSendInvoiceWhatsApp(inv.id, inv.customer?.name)}

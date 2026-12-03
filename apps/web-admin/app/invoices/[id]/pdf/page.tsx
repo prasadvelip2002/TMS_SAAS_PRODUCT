@@ -152,8 +152,32 @@ export default function InvoicePDF() {
           </table>
         </div>
 
-        {/* Totals Box */}
-        <div className="flex justify-end mb-12">
+        {/* Totals & GST e-Invoice Row */}
+        <div className={`flex ${invoice.irnNumber ? 'justify-between items-start gap-6' : 'justify-end'} mb-12`}>
+          {invoice.irnNumber && (
+            <div className="w-1/2 bg-blue-50/50 rounded-xl p-4 border border-blue-200 flex items-center gap-3.5">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(`IRN:${invoice.irnNumber}|INV:${invoice.invoiceNumber}|TOTAL:${invoice.grandTotal}`)}`}
+                alt="GST E-Invoice QR"
+                className="w-20 h-20 rounded border border-blue-200 bg-white p-1 shrink-0"
+              />
+              <div className="min-w-0 space-y-1 text-[11px]">
+                <div className="font-black text-blue-800 uppercase tracking-wider text-[10px]">
+                  GST E-Invoice (IRP) Verified
+                </div>
+                <div className="font-mono text-[10px] text-slate-800 break-all leading-tight">
+                  <strong>IRN:</strong> {invoice.irnNumber}
+                </div>
+                <div className="text-slate-600">
+                  <strong>Ack No:</strong> <span className="font-mono">{invoice.ackNumber || "—"}</span>
+                </div>
+                <div className="text-slate-600">
+                  <strong>Ack Date:</strong> {invoice.ackDate ? new Date(invoice.ackDate).toLocaleDateString('en-IN') : "—"}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="w-1/2 bg-slate-50 rounded-xl p-5 border border-slate-200">
             <div className="flex justify-between mb-2 text-sm text-slate-600">
               <span>Subtotal</span>

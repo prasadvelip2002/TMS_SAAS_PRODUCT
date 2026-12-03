@@ -35,6 +35,10 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
     advanceAmount: "0",
     startingKM: "",
     tripStartDate: new Date().toISOString().split('T')[0],
+    ewayBillNumber: "",
+    ewayBillConsignmentValue: "",
+    ewayBillDocumentNo: "",
+    ewayBillValidUntil: "",
   });
 
   useEffect(() => {
@@ -61,6 +65,10 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
         advanceAmount: parseFloat(formData.advanceAmount || "0"),
         startingKM: formData.startingKM ? parseFloat(formData.startingKM) : null,
         tripStartDate: new Date(formData.tripStartDate).toISOString(),
+        ewayBillNumber: formData.ewayBillNumber.trim() || null,
+        ewayBillConsignmentValue: formData.ewayBillConsignmentValue ? parseFloat(formData.ewayBillConsignmentValue) : null,
+        ewayBillDocumentNo: formData.ewayBillDocumentNo.trim() || null,
+        ewayBillValidUntil: formData.ewayBillValidUntil ? new Date(formData.ewayBillValidUntil).toISOString() : null,
       });
 
       const assignedTripId = res?.id || res?.tripId || res?.trip?.id || indent?.id;
@@ -373,6 +381,53 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
                 className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium"
                 value={formData.tripStartDate}
                 onChange={e => setFormData({...formData, tripStartDate: e.target.value})}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* GST E-Way Bill Compliance (Optional at Dispatch) */}
+        <div className="border-t border-slate-200 pt-4 col-span-1 sm:col-span-2">
+          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3">GST E-Way Bill (If Cargo &gt; ₹50,000)</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">12-Digit EWB No.</label>
+              <input
+                type="text"
+                maxLength={12}
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-mono font-semibold"
+                value={formData.ewayBillNumber}
+                onChange={e => setFormData({...formData, ewayBillNumber: e.target.value.replace(/\D/g, "")})}
+                placeholder="Optional 12 digits"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Goods Value (₹)</label>
+              <input
+                type="number"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold"
+                value={formData.ewayBillConsignmentValue}
+                onChange={e => setFormData({...formData, ewayBillConsignmentValue: e.target.value})}
+                placeholder="e.g. 250000"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Goods Invoice No.</label>
+              <input
+                type="text"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium"
+                value={formData.ewayBillDocumentNo}
+                onChange={e => setFormData({...formData, ewayBillDocumentNo: e.target.value})}
+                placeholder="Consignor Inv #"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Valid Until</label>
+              <input
+                type="datetime-local"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium"
+                value={formData.ewayBillValidUntil}
+                onChange={e => setFormData({...formData, ewayBillValidUntil: e.target.value})}
               />
             </div>
           </div>

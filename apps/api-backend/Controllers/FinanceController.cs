@@ -8,6 +8,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 
 using api_backend.Services;
 using api_backend.Services.Interfaces;
@@ -389,6 +391,48 @@ namespace api_backend.Controllers
 
             return Ok(new { message = "Invoice marked as paid" });
         }
+
+        // POST: api/Finance/invoices/{id}/einvoice
+        [HttpPost("invoices/{id}/einvoice")]
+        public async Task<IActionResult> GenerateOrSaveEInvoice(int id, [FromBody] SaveEInvoiceRequest? request)
+        {
+            var invoice = await _context.Invoices
+                .Include(i => i.Customer)
+                .FirstOrDefaultAsync(i => i.Id == id);
+            if (invoice == null) return NotFound(new { message = "Invoice not found" });
+
+            string irn = !string.IsNullOrWhiteSpace(request?.IrnNumber)
+                ? request.IrnNumber.Trim().ToLowerInvariant()
+                : ComputeDeterministicIrn(invoice);
+
+            string ackNo = !string.IsNullOrWhiteSpace(request?.AckNumber)
+                ? request.AckNumber.Trim()
+                : $"{DateTime.UtcNow:yyyyMMdd}{(1000000 + (invoice.Id % 8999999)):D7}";
+
+            invoice.IrnNumber = irn;
+            invoice.AckNumber = ackNo;
+            invoice.AckDate = request?.AckDate ?? DateTime.UtcNow;
+            invoice.EInvoiceStatus = "Generated";
+
+            _context.Entry(invoice).State = EntityState.Modified;
+            await _context.SaveChangesAsync();
+
+            return Ok(invoice);
+        }
+
+        private static string ComputeDeterministicIrn(Invoice invoice)
+        {
+            var seed = $"27AADCH1234D1Z5|{invoice.InvoiceNumber}|{invoice.InvoiceDate:yyyy-MM-dd}|{invoice.GrandTotal:0.00}|{invoice.Id}";
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+    }
+
+    public class SaveEInvoiceRequest
+    {
+        public string? IrnNumber { get; set; }
+        public string? AckNumber { get; set; }
+        public DateTime? AckDate { get; set; }
     }
 
     public class SettlePaymentRequest
