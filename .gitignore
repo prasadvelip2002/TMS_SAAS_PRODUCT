@@ -33,3 +33,7 @@ apps/api-backend/wwwroot/uploads/*
 *.suo
 apps/api-backend/bin/
 apps/api-backend/obj/
+
+# Playwright E2E artifacts
+**/playwright-report/
+**/test-results/
