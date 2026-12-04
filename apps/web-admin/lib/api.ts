@@ -132,7 +132,21 @@ export async function fetchApi(
     }
 
     if (!response.ok) {
-      throw new Error(`API error: ${response.status} ${response.statusText}`);
+      let errMessage = `API error: ${response.status} ${response.statusText}`;
+      try {
+        const errBody = await response.text();
+        if (errBody) {
+          try {
+            const parsed = JSON.parse(errBody);
+            if (parsed?.message) errMessage = parsed.message;
+            else if (parsed?.title) errMessage = parsed.title;
+            else if (typeof parsed === 'string') errMessage = parsed;
+          } catch {
+            errMessage = errBody;
+          }
+        }
+      } catch {}
+      throw new Error(errMessage);
     }
 
     if (response.status === 204) {
