@@ -26,5 +26,10 @@ export default defineConfig({
       grep: /@mobile/,
       use: { ...devices['Pixel 5'] },
     },
+    {
+      name: 'desktop-webkit',
+      grep: /@webkit/,
+      use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } },
+    },
   ],
 });

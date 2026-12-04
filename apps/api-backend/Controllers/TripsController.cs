@@ -307,6 +307,8 @@ namespace api_backend.Controllers
                 .FirstOrDefaultAsync(t => t.Id == id);
             if (trip == null) return NotFound(new { message = "Trip not found." });
 
+            if (!HasTripBranchAccess(trip)) return Forbid();
+
             var cleanEwb = Regex.Replace(request.EwayBillNumber ?? "", @"\s+", "");
             if (!string.IsNullOrEmpty(cleanEwb) && !Regex.IsMatch(cleanEwb, @"^\d{12}$"))
             {
@@ -366,6 +368,8 @@ namespace api_backend.Controllers
                 .FirstOrDefaultAsync(t => t.Id == id);
             if (trip == null) return NotFound(new { message = "Trip not found." });
 
+            if (!HasTripBranchAccess(trip)) return Forbid();
+
             if (string.IsNullOrWhiteSpace(trip.EwayBillNumber))
             {
                 return BadRequest(new { message = "Cannot extend validity before saving a 12-digit E-Way Bill number." });
@@ -409,6 +413,8 @@ namespace api_backend.Controllers
                 .FirstOrDefaultAsync(t => t.Id == id);
 
             if (trip == null) return NotFound(new { message = "Trip not found." });
+
+            if (!HasTripBranchAccess(trip)) return Forbid();
 
             if (string.IsNullOrWhiteSpace(request.BreakdownLocation) || string.IsNullOrWhiteSpace(request.BreakdownReason))
             {
@@ -679,6 +685,21 @@ namespace api_backend.Controllers
             }
         }
 
+        private bool HasTripBranchAccess(Trip trip)
+        {
+            var roleClaim = User.FindFirst(ClaimTypes.Role)?.Value;
+            var userBranchIdClaim = User.FindFirst("BranchId")?.Value;
+            int? userBranchId = int.TryParse(userBranchIdClaim, out var bid) && bid > 0 ? bid : null;
+            bool isGlobalAdmin = roleClaim == "Tenant Admin" || roleClaim == "Admin" || roleClaim == "Director/Operations Head" || string.IsNullOrEmpty(roleClaim);
+
+            if (isGlobalAdmin || User.IsInRole("Driver") || !userBranchId.HasValue)
+            {
+                return true;
+            }
+
+            return trip.BranchId == userBranchId.Value || trip.Indent?.BranchId == userBranchId.Value;
+        }
+
         // GET: api/Trips/5
         [HttpGet("{id}")]
         public async Task<ActionResult<Trip>> GetTrip(int id)
@@ -694,6 +715,11 @@ namespace api_backend.Controllers
             if (trip == null)
             {
                 return NotFound();
+            }
+
+            if (!HasTripBranchAccess(trip))
+            {
+                return Forbid();
             }
 
             if (User.IsInRole("Driver") && trip.SupplierPaymentTo != "Driver")
@@ -775,6 +801,11 @@ namespace api_backend.Controllers
             if (trip == null)
             {
                 return NotFound();
+            }
+
+            if (!HasTripBranchAccess(trip))
+            {
+                return Forbid();
             }
 
             _context.Trips.Remove(trip);

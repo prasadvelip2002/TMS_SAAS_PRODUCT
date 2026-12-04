@@ -14,7 +14,13 @@ async function loginAsAdmin(page: Page) {
 function attachRuntimeMonitors(page: Page) {
   const pageErrors: string[] = [];
   const serverErrors: string[] = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('pageerror', (err) => {
+    // WebKit aborts in-flight Next.js <Link> _rsc prefetches during rapid page.goto transitions
+    if (err.message.includes('_rsc=') && err.message.includes('access control checks')) {
+      return;
+    }
+    pageErrors.push(err.message);
+  });
   page.on('response', (res) => {
     if (res.status() >= 500) {
       serverErrors.push(`${res.status()} ${res.url()}`);
@@ -112,6 +118,52 @@ test.describe('LogiPulse TMS Extended Workflow, RBAC & Compatibility Suite', () 
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );
     expect(overflowBid).toBe(false);
+
+    expect(pageErrors).toEqual([]);
+    expect(serverErrors).toEqual([]);
+  });
+
+  test('15. Secondary Routes: Users, SaaS Admin Guard, Automation, Vendor Fleet & Per-Trip Tracking', async ({ page }) => {
+    const { pageErrors, serverErrors } = attachRuntimeMonitors(page);
+    await loginAsAdmin(page);
+
+    for (const route of ['/users', '/saas-admin', '/automation', '/vehicles/vendor', '/drivers/vendor', '/trips/50/tracking']) {
+      await page.goto(route);
+      await expect(page.locator('main')).toBeVisible({ timeout: 15_000 });
+      const txt = await page.locator('body').innerText();
+      expect(txt.trim().length).toBeGreaterThan(20);
+    }
+
+    // Tenant Admin on /saas-admin should not trigger JS crash
+    expect(pageErrors).toEqual([]);
+    expect(serverErrors).toEqual([]);
+  });
+
+  test('16. Public Register Page & Invalid Customer Quotation Graceful Error Handling', async ({ page }) => {
+    const { pageErrors, serverErrors } = attachRuntimeMonitors(page);
+
+    await page.goto('/register');
+    await expect(page.getByRole('heading', { name: /Create workspace/i })).toBeVisible({ timeout: 15_000 });
+
+    await page.goto('/quotation/non-existent-qa-token-check');
+    await expect(page.locator('body')).toContainText(/invalid|expired|not found|quotation/i, { timeout: 15_000 });
+
+    expect(pageErrors).toEqual([]);
+    expect(serverErrors).toEqual([]);
+  });
+
+  test('17. Cross-Browser Core Compatibility (Login, Trips, EWB, Public Track) @webkit', async ({ page }) => {
+    const { pageErrors, serverErrors } = attachRuntimeMonitors(page);
+    await loginAsAdmin(page);
+
+    await page.goto('/trips');
+    await expect(page.getByText('Awaiting Fleet').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.goto('/trips/eway-bills');
+    await expect(page.getByText(/GST E-Way Bill & Part-B Control/i)).toBeVisible({ timeout: 15_000 });
+
+    await page.goto('/track/f863bc0e-9b6b-447d-a723-fe34a9fb9ac2');
+    await expect(page.getByText(/Avalhalli|Majestic|Live Consignment/i).first()).toBeVisible({ timeout: 15_000 });
 
     expect(pageErrors).toEqual([]);
     expect(serverErrors).toEqual([]);
