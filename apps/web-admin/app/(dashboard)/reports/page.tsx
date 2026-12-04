@@ -112,8 +112,8 @@ export default function ReportsPage() {
 
       // 2. Status Filter
       if (statusFilter !== "all") {
-        if (statusFilter === "completed" && !["Delivered", "Completed", "Closed"].includes(r.status)) return false;
-        if (statusFilter === "transit" && !["Started", "InTransit", "Assigned"].includes(r.status)) return false;
+        if (statusFilter === "completed" && !["Delivered", "Completed", "Closed", "POD_Uploaded", "Approved"].includes(r.status)) return false;
+        if (statusFilter === "transit" && !["Started", "InTransit", "In_Transit", "Active", "Assigned"].includes(r.status)) return false;
         if (statusFilter === "pending" && !["Pending Assignment", "Draft"].includes(r.status)) return false;
       }
 
@@ -259,7 +259,20 @@ export default function ReportsPage() {
     return Object.values(map).sort((a: any, b: any) => b.margin - a.margin);
   }, [filteredReports]);
 
-  // CSV Export - Now accurately downloads filtered selection
+  const triggerCsvDownload = (headers: string[], rows: string[], filename: string) => {
+    const csv = headers.join(",") + "\n" + rows.join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // CSV Export - Now accurately downloads filtered selection with UTF-8 BOM
   const downloadCSV = () => {
     if (activeTab === 'trips') {
       const headers = ["Trip ID", "Date", "Branch", "Customer", "Pricing Model", "Route", "Material", "Weight (Tons)", "Carrier / Vendor", "Fleet Type", "Vehicle", "Status", "Billed", "Invoice #", "Customer Selling Price (₹)", "Supplier Cost (₹)", "Fuel (₹)", "Toll (₹)", "Extra & Operating Expenses (₹)", "Total Direct Cost (₹)", "Net Gross Margin (₹)", "Margin %", "Sales Agreed Margin (₹)"];
@@ -295,14 +308,7 @@ export default function ReportsPage() {
         ].join(",");
       });
 
-      const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `trip_profitability_report_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      triggerCsvDownload(headers, rows, `trip_profitability_report_${new Date().toISOString().slice(0, 10)}.csv`);
     } else if (activeTab === 'customers') {
       const headers = ["Customer Name", "Total Trips", "Gross Freight Revenue (₹)", "Total Direct Costs (₹)", "Net Gross Margin (₹)", "Margin %", "Invoiced Trips", "Unbilled Trips"];
       const rows = customerSummary.map((c: any) => {
@@ -319,14 +325,7 @@ export default function ReportsPage() {
         ].join(",");
       });
 
-      const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `customer_revenue_report_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      triggerCsvDownload(headers, rows, `customer_revenue_report_${new Date().toISOString().slice(0, 10)}.csv`);
     } else if (activeTab === 'routes') {
       const headers = ["Route Corridor", "Total Trips", "Total Weight (Tons)", "Gross Revenue (₹)", "Direct Costs (₹)", "Net Margin (₹)", "Margin %"];
       const rows = routeSummary.map((rt: any) => {
@@ -342,14 +341,7 @@ export default function ReportsPage() {
         ].join(",");
       });
 
-      const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `route_corridor_pnl_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      triggerCsvDownload(headers, rows, `route_corridor_pnl_${new Date().toISOString().slice(0, 10)}.csv`);
     } else {
       const headers = ["Vendor / Fleet Name", "Trips Handled", "Total Freight Cost (₹)", "Fuel & Toll Expenses (₹)", "Settled Trips", "Pending Settlement"];
       const rows = vendorSummary.map((v: any) => [
@@ -361,14 +353,7 @@ export default function ReportsPage() {
         v.pendingSettlementCount
       ].join(","));
 
-      const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `vendor_settlement_report_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      triggerCsvDownload(headers, rows, `vendor_settlement_report_${new Date().toISOString().slice(0, 10)}.csv`);
     }
   };
 

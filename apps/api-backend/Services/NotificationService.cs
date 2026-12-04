@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using api_backend.Data;
 using api_backend.Models;
 using api_backend.Services.Interfaces;
@@ -15,13 +16,25 @@ namespace api_backend.Services
             _context = context;
         }
 
-        public async Task SendPushNotificationAsync(string title, string message, string type, int? relatedId)
+        public async Task SendPushNotificationAsync(string title, string message, string type, int? relatedId, int? tenantId = null, int? companyId = null)
         {
+            var existsUnread = await _context.Notifications
+                .IgnoreQueryFilters()
+                .AnyAsync(n => !n.IsRead
+                    && n.Title == title
+                    && n.EntityId == relatedId
+                    && (!tenantId.HasValue || n.TenantId == tenantId.Value));
+
+            if (existsUnread) return;
+
             var notification = new Notification
             {
                 Title = title,
                 Message = message,
-                // Assuming we can add type and relatedId if we want, but for now we'll just log it
+                Type = type,
+                EntityId = relatedId,
+                TenantId = tenantId ?? 1,
+                CompanyId = companyId ?? 1,
                 CreatedAt = DateTime.UtcNow
             };
 

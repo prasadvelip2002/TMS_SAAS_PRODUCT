@@ -276,11 +276,15 @@ export default function NotificationsPage() {
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
           </div>
           <p className="mt-2 text-base sm:text-lg font-bold text-emerald-950">
-            {statusInfo?.businessNumber || "+91 90000 12345"}
+            {statusInfo?.businessNumber || "Not Configured"}
           </p>
           <div className="mt-2 flex items-center gap-2 text-xs font-medium text-emerald-700">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>Meta Verified · Quality High</span>
+            <span className={`inline-block w-2 h-2 rounded-full ${statusInfo?.isLiveConfigured ? "bg-emerald-500" : "bg-amber-500"}`}></span>
+            <span>
+              {statusInfo?.isLiveConfigured
+                ? `${statusInfo?.provider || "Meta Cloud API"} · Live`
+                : "Web Fallback / Sandbox Mode"}
+            </span>
           </div>
         </div>
 
@@ -309,8 +313,8 @@ export default function NotificationsPage() {
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Trigger Automations</p>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-blue-600">4 Workflows</p>
-          <p className="mt-2 text-xs text-slate-500">Trip Assign, Delivery, Advance, POD</p>
+          <p className="mt-2 text-xl sm:text-2xl font-bold text-blue-600">6 Workflows</p>
+          <p className="mt-2 text-xs text-slate-500">Assign, Delivery, Advance, POD, Invoice PDF, Rescue</p>
         </div>
       </div>
 
@@ -507,8 +511,21 @@ export default function NotificationsPage() {
           <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
             <div>
               <h3 className="font-bold text-lg text-slate-900 tracking-tight">System Notification Log</h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">In-app notifications and alerts</p>
+              <p className="text-xs font-medium text-slate-500 mt-0.5">In-app notifications, E-Way Bill alerts, and approval reminders</p>
             </div>
+            {notifications.some((n) => !n.isRead) && (
+              <button
+                onClick={async () => {
+                  try {
+                    await fetchApi("/Notifications/MarkAllAsRead", { method: "PUT" });
+                    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                  } catch {}
+                }}
+                className="text-xs font-semibold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg border border-blue-200 transition-colors"
+              >
+                Mark All Read
+              </button>
+            )}
           </div>
 
           {loading ? (
@@ -526,18 +543,35 @@ export default function NotificationsPage() {
               </p>
             </div>
           ) : (
-            <ProtoTable headers={["DATE", "TYPE", "TITLE", "MESSAGE PREVIEW", "ENTITY"]}>
+            <ProtoTable headers={["DATE", "TYPE", "TITLE", "MESSAGE PREVIEW", "ENTITY", "ACTION"]}>
               {filteredNotifications.map((n) => (
-                <tr key={n.id} className="hover:bg-slate-50 transition-colors">
+                <tr key={n.id} className={`transition-colors ${n.isRead ? "bg-white hover:bg-slate-50" : "bg-blue-50/30 hover:bg-blue-50/60"}`}>
                   <Td className="font-mono text-[12px]">{new Date(n.createdAt).toLocaleString()}</Td>
                   <Td>
                     <span className="px-[8px] py-[3px] bg-blue-50 text-blue-700 rounded-[6px] text-[11px] font-semibold border border-blue-100">
-                      {n.type}
+                      {n.type || "System"}
                     </span>
                   </Td>
                   <Td className="font-semibold text-slate-900">{n.title}</Td>
-                  <Td className="text-slate-600 max-w-md truncate">{n.message}</Td>
+                  <Td className="text-slate-600 max-w-md truncate" title={n.message}>{n.message}</Td>
                   <Td className="font-mono text-[12px]">{n.entityId ? `#${n.entityId}` : "—"}</Td>
+                  <Td>
+                    {n.isRead ? (
+                      <span className="text-[11px] font-semibold text-slate-400">Read</span>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          try {
+                            await fetchApi(`/Notifications/MarkAsRead/${n.id}`, { method: "PUT" });
+                            setNotifications((prev) => prev.map((x) => x.id === n.id ? { ...x, isRead: true } : x));
+                          } catch {}
+                        }}
+                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200"
+                      >
+                        Mark Read
+                      </button>
+                    )}
+                  </Td>
                 </tr>
               ))}
             </ProtoTable>

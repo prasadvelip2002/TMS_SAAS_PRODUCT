@@ -183,6 +183,17 @@ namespace api_backend.Controllers
                     }
                 }
 
+                // Add Breakdown transshipment / crane charges if recorded
+                if (t.TransshipmentCharges.HasValue && t.TransshipmentCharges.Value > 0)
+                {
+                    breakdown.Add(new ExtraExpenseItem {
+                        Title = "Breakdown Transshipment / Crane",
+                        Amount = t.TransshipmentCharges.Value,
+                        Source = "Breakdown Rescue Log",
+                        Description = t.BreakdownLocation ?? "En-route rescue shifting cost"
+                    });
+                }
+
                 decimal extraCharges = breakdown.Sum(b => b.Amount);
                 decimal supplierRate = 0m;
                 decimal fuelAdvance = t.FuelAdvance ?? 0m;
@@ -194,7 +205,7 @@ namespace api_backend.Controllers
                 if (isOwnFleet)
                 {
                     supplierRate = 0m;
-                    totalCost = extraCharges;
+                    totalCost = extraCharges + fuelAdvance + tollCharges;
                     margin = customerRate - totalCost;
                 }
                 else
@@ -229,6 +240,9 @@ namespace api_backend.Controllers
                     IsBilled = t.InvoiceId != null,
                     IsVendorSettled = t.IsVendorSettled,
                     IsOwnFleet = isOwnFleet,
+                    IsBreakdown = t.IsBreakdown || !string.IsNullOrEmpty(t.PreviousVehicleNumber),
+                    PreviousVehicleNumber = t.PreviousVehicleNumber,
+                    EwayBillNumber = t.EwayBillNumber,
                     PricingModel = pricingModel,
                     CustomerRate = customerRate,
                     SupplierRate = supplierRate,

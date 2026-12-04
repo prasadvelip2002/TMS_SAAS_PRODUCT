@@ -251,6 +251,8 @@ using (var scope = app.Services.CreateScope())
             ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckNumber"" text;
             ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckDate"" timestamp with time zone;
             ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""EInvoiceStatus"" text;
+            ALTER TABLE ""Notifications"" ADD COLUMN IF NOT EXISTS ""Type"" text;
+            ALTER TABLE ""Notifications"" ADD COLUMN IF NOT EXISTS ""EntityId"" integer;
         ");
         db.Database.ExecuteSqlRaw(@"
             UPDATE ""Trips"" t

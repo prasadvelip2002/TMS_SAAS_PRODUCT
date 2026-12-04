@@ -61,6 +61,9 @@ export default function SettingsPage() {
   });
   const [saved, setSaved] = useState(false);
   const [subscription, setSubscription] = useState<any>(null);
+  const [plans, setPlans] = useState<any[]>([]);
+  const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
+  const [upgradingPlanId, setUpgradingPlanId] = useState<number | null>(null);
 
   // Branches State
   const [branches, setBranches] = useState<BranchItem[]>([]);
@@ -147,14 +150,36 @@ export default function SettingsPage() {
 
   const fetchSubscription = async () => {
     try {
-      const data = await fetchApi("/Subscriptions/current");
-      if (data) {
-        setSubscription(data);
+      const [subData, plansData] = await Promise.allSettled([
+        fetchApi("/Subscriptions/current"),
+        fetchApi("/Plans"),
+      ]);
+      if (subData.status === "fulfilled" && subData.value) {
+        setSubscription(subData.value);
+      }
+      if (plansData.status === "fulfilled" && Array.isArray(plansData.value)) {
+        setPlans(plansData.value);
       }
     } catch (e: any) {
       // Subscriptions are strictly for global tenant admins
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUpgradePlan = async (planId: number) => {
+    setUpgradingPlanId(planId);
+    try {
+      const updated = await fetchApi("/Subscriptions/upgrade", {
+        method: "POST",
+        body: JSON.stringify({ planId }),
+      });
+      setSubscription(updated);
+      setIsPlanModalOpen(false);
+    } catch (e: any) {
+      alert(e?.message || "Failed to update subscription plan.");
+    } finally {
+      setUpgradingPlanId(null);
     }
   };
 
@@ -755,15 +780,30 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="mt-6 sm:mt-8 relative z-10">
-                    <button className="w-full sm:w-auto bg-white text-blue-900 px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition-colors shadow-lg text-sm">
+                    <button
+                      type="button"
+                      onClick={() => setIsPlanModalOpen(true)}
+                      className="w-full sm:w-auto bg-white text-blue-900 px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition-colors shadow-lg text-sm"
+                    >
                       Upgrade Plan
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="bg-amber-50 text-amber-800 p-6 rounded-2xl border border-amber-200">
-                  <h3 className="font-bold text-lg mb-2">No Active Subscription</h3>
-                  <p className="font-medium">Your tenant does not have an active subscription or free trial assigned. Please contact the Platform Admin.</p>
+                <div className="bg-amber-50 text-amber-800 p-6 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="font-bold text-lg mb-1">No Active Subscription</h3>
+                    <p className="font-medium text-sm">Select a SaaS plan to activate full multi-branch and trip limits for your tenant.</p>
+                  </div>
+                  {plans.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsPlanModalOpen(true)}
+                      className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shrink-0 shadow-sm"
+                    >
+                      Choose a Plan
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1085,6 +1125,79 @@ export default function SettingsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CHOOSE / UPGRADE SUBSCRIPTION PLAN */}
+      {isPlanModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Select Subscription Plan</h3>
+                  <p className="text-xs text-slate-500">Compare limits and switch your active workspace tier.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsPlanModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/50 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 max-h-[75vh] overflow-y-auto">
+              {plans.length === 0 ? (
+                <div className="col-span-3 text-center py-8 text-sm text-slate-500">
+                  No subscription plans configured yet. Contact Platform Admin.
+                </div>
+              ) : (
+                plans.map((plan) => {
+                  const isCurrent = subscription?.planId === plan.id && subscription?.subscriptionStatus === "Active";
+                  return (
+                    <div
+                      key={plan.id}
+                      className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                        isCurrent ? "border-blue-600 bg-blue-50/40 ring-2 ring-blue-500/20" : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h4 className="font-bold text-slate-900">{plan.name}</h4>
+                          {isCurrent && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                              Current
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-2xl font-black text-slate-900 mt-2">
+                          ${plan.price}<span className="text-xs font-medium text-slate-500">/{plan.billingCycle || "mo"}</span>
+                        </div>
+                        <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
+                          <li>• Up to <strong>{plan.maxUsers}</strong> Team Users</li>
+                          <li>• <strong>{plan.maxTripsPerMonth}</strong> Trips / month</li>
+                          <li>• <strong>{plan.maxBranches}</strong> Branches</li>
+                          <li>• Driver App: {plan.hasDriverApp ? "Included" : "No"}</li>
+                        </ul>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isCurrent || upgradingPlanId === plan.id}
+                        onClick={() => handleUpgradePlan(plan.id)}
+                        className="mt-5 w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                      >
+                        {upgradingPlanId === plan.id ? "Updating..." : isCurrent ? "Active Plan" : "Activate Plan"}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}
