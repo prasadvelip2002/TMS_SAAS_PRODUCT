@@ -144,6 +144,8 @@ test.describe('LogiPulse TMS Full Browser E2E Suite', () => {
     await expect(page.getByText(/System Notification Log/i)).toBeVisible();
 
     await page.goto('/settings');
+    await expect(page.getByRole('button', { name: /Branches & Cost Centers \([1-9]\d*\)/i })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: /Team & Role Access \([1-9]\d*\)/i })).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: /Subscription|Billing/i }).first().click();
     const planBtn = page.getByRole('button', { name: /Choose a Plan|Upgrade Plan/i }).first();
     await expect(planBtn).toBeVisible({ timeout: 10_000 });

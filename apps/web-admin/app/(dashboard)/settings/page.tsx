@@ -115,6 +115,8 @@ export default function SettingsPage() {
     }
 
     fetchCompany();
+    fetchBranches();
+    fetchUsers();
 
     // Only Tenant Admin and Platform Admin manage billing and subscriptions
     if (role === "Tenant Admin" || role === "Platform Admin") {
