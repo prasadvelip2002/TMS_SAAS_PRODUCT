@@ -386,6 +386,8 @@ namespace api_backend.Controllers
             if (invoice == null) return NotFound("Invoice not found");
 
             invoice.Status = "Paid";
+            invoice.PaymentMethod ??= "Manual";
+            invoice.PaidAt ??= DateTime.UtcNow;
             _context.Entry(invoice).State = EntityState.Modified;
             await _context.SaveChangesAsync();
 

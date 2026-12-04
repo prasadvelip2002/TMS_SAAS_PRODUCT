@@ -1,7 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { fetchApi } from "@/lib/api";
+import {
+  fetchApi,
+  createRazorpaySubscriptionOrder,
+  verifyRazorpaySubscriptionPayment,
+} from "@/lib/api";
+import { openRazorpayCheckout } from "@/lib/razorpay";
+import { toast } from "sonner";
 import { 
   Building2, 
   MapPin, 
@@ -170,16 +176,47 @@ export default function SettingsPage() {
   };
 
   const handleUpgradePlan = async (planId: number) => {
+    const selectedPlan = plans.find((p) => p.id === planId);
     setUpgradingPlanId(planId);
     try {
-      const updated = await fetchApi("/Subscriptions/upgrade", {
-        method: "POST",
-        body: JSON.stringify({ planId }),
+      if (selectedPlan && Number(selectedPlan.price) <= 0) {
+        const updated = await fetchApi("/Subscriptions/upgrade", {
+          method: "POST",
+          body: JSON.stringify({ planId }),
+        });
+        setSubscription(updated);
+        setIsPlanModalOpen(false);
+        toast.success(`${selectedPlan.name} plan activated!`);
+        return;
+      }
+
+      const order = await createRazorpaySubscriptionOrder(planId);
+      await openRazorpayCheckout({
+        keyId: order.keyId,
+        orderId: order.orderId,
+        amountPaise: order.amountPaise,
+        currency: order.currency || "INR",
+        name: "LogiPulse TMS SaaS",
+        description: `${order.planName || selectedPlan?.name || "SaaS"} Subscription Plan`,
+        prefill: order.prefill,
+        onSuccess: async (rzpRes) => {
+          const verified = await verifyRazorpaySubscriptionPayment({
+            razorpayOrderId: rzpRes.razorpay_order_id,
+            razorpayPaymentId: rzpRes.razorpay_payment_id,
+            razorpaySignature: rzpRes.razorpay_signature,
+          });
+          if (verified?.subscription) {
+            setSubscription(verified.subscription);
+          } else {
+            await fetchSubscription();
+          }
+          setIsPlanModalOpen(false);
+          toast.success(verified?.message || "Payment verified & subscription activated!");
+        },
+        onError: (msg) => toast.error(msg),
       });
-      setSubscription(updated);
-      setIsPlanModalOpen(false);
     } catch (e: any) {
-      alert(e?.message || "Failed to update subscription plan.");
+      toast.error(e?.message || "Failed to initiate Razorpay subscription checkout.");
     } finally {
       setUpgradingPlanId(null);
     }
@@ -762,7 +799,7 @@ export default function SettingsPage() {
                       <p className="text-slate-300 font-medium text-xs sm:text-sm mt-1 sm:mt-2">Your subscription is active until {new Date(subscription.endDate).toLocaleDateString()}.</p>
                     </div>
                     <div className="text-left sm:text-right">
-                      <div className="text-3xl sm:text-5xl font-black">${subscription.plan?.price || 0}<span className="text-base sm:text-lg text-slate-400 font-medium">/mo</span></div>
+                      <div className="text-3xl sm:text-5xl font-black">₹{Number(subscription.plan?.price || 0).toLocaleString("en-IN")}<span className="text-base sm:text-lg text-slate-400 font-medium">/mo</span></div>
                     </div>
                   </div>
 
@@ -1178,7 +1215,7 @@ export default function SettingsPage() {
                           )}
                         </div>
                         <div className="text-2xl font-black text-slate-900 mt-2">
-                          ${plan.price}<span className="text-xs font-medium text-slate-500">/{plan.billingCycle || "mo"}</span>
+                          ₹{Number(plan.price || 0).toLocaleString("en-IN")}<span className="text-xs font-medium text-slate-500">/{plan.billingCycle || "mo"}</span>
                         </div>
                         <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
                           <li>• Up to <strong>{plan.maxUsers}</strong> Team Users</li>
@@ -1193,7 +1230,13 @@ export default function SettingsPage() {
                         onClick={() => handleUpgradePlan(plan.id)}
                         className="mt-5 w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
                       >
-                        {upgradingPlanId === plan.id ? "Updating..." : isCurrent ? "Active Plan" : "Activate Plan"}
+                        {upgradingPlanId === plan.id
+                          ? "Processing..."
+                          : isCurrent
+                          ? "Active Plan"
+                          : Number(plan.price) > 0
+                          ? `Pay ₹${Number(plan.price).toLocaleString("en-IN")} via Razorpay`
+                          : "Activate Plan"}
                       </button>
                     </div>
                   );

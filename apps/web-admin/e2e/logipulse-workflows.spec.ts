@@ -155,15 +155,19 @@ test.describe('LogiPulse TMS Extended Workflow, RBAC & Compatibility Suite', () 
   test('17. Cross-Browser Core Compatibility (Login, Trips, EWB, Public Track) @webkit', async ({ page }) => {
     const { pageErrors, serverErrors } = attachRuntimeMonitors(page);
     await loginAsAdmin(page);
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     await page.goto('/trips');
     await expect(page.getByText('Awaiting Fleet').first()).toBeVisible({ timeout: 15_000 });
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     await page.goto('/trips/eway-bills');
     await expect(page.getByText(/GST E-Way Bill & Part-B Control/i)).toBeVisible({ timeout: 15_000 });
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     await page.goto('/track/f863bc0e-9b6b-447d-a723-fe34a9fb9ac2');
     await expect(page.getByText(/Avalhalli|Majestic|Live Consignment/i).first()).toBeVisible({ timeout: 15_000 });
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     expect(pageErrors).toEqual([]);
     expect(serverErrors).toEqual([]);

@@ -130,6 +130,20 @@ try {
     $sqs = Invoke-RestMethod -Uri "$ApiBase/Sales/Quotations" -Headers $authHeaders
     $hasTokenProp = ($sqs.Count -eq 0) -or ($null -ne ($sqs[0].PSObject.Properties | Where-Object { $_.Name -eq "magicLinkToken" }))
     Record-Result "QA-DTO-01" "Sales Quotations DTO Exposes magicLinkToken Field" $hasTokenProp "SQCount=$($sqs.Count)"
+
+    # 5. Razorpay Config, Auth Guard & Tampered Signature Rejection
+    $rzpCfg = Invoke-RestMethod -Uri "$ApiBase/Razorpay/config" -Headers $authHeaders
+    $hasKeyOnly = ($rzpCfg.keyId -eq "rzp_live_Tng3rrjcSfesuW") -and ($null -eq ($rzpCfg.PSObject.Properties | Where-Object { $_.Name -match "secret" }))
+    Record-Result "QA-RZP-01" "Razorpay Config Exposes KeyId Only (Never KeySecret)" $hasKeyOnly "KeyId=$($rzpCfg.keyId), Configured=$($rzpCfg.isConfigured)"
+
+    $rzpUnauthStatus = Get-HttpStatus -Method "Post" -Url "$ApiBase/Razorpay/subscriptions/create-order" -Body '{"planId":1}'
+    Record-Result "QA-RZP-02" "Unauthenticated Razorpay Order Creation Blocked (401)" ($rzpUnauthStatus -eq 401) "HTTP $rzpUnauthStatus"
+
+    $badSigSub = Get-HttpStatus -Method "Post" -Url "$ApiBase/Razorpay/subscriptions/verify" -Headers $authHeaders -Body '{"razorpayOrderId":"order_fake123","razorpayPaymentId":"pay_fake123","razorpaySignature":"deadbeef"}'
+    Record-Result "QA-RZP-03" "Tampered Razorpay Subscription Signature Rejected (400)" ($badSigSub -eq 400) "HTTP $badSigSub"
+
+    $badSigInv = Get-HttpStatus -Method "Post" -Url "$ApiBase/Razorpay/invoices/14/verify" -Headers $authHeaders -Body '{"razorpayOrderId":"order_fake123","razorpayPaymentId":"pay_fake123","razorpaySignature":"deadbeef"}'
+    Record-Result "QA-RZP-04" "Tampered Razorpay Invoice Signature Rejected (400)" ($badSigInv -eq 400) "HTTP $badSigInv"
 }
 finally {
     Write-Host "`n--- Cleaning Up Temporary Security QA Records ---" -ForegroundColor Yellow

@@ -14,5 +14,9 @@ namespace api_backend.Models
         public DateTime? EndDate { get; set; } 
 
         public string SubscriptionStatus { get; set; } = "Trialing"; // Trialing, Active, Suspended, Cancelled
+
+        public string? RazorpayOrderId { get; set; }
+        public string? RazorpayPaymentId { get; set; }
+        public decimal? PaidAmount { get; set; }
     }
 }

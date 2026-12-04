@@ -47,6 +47,7 @@ namespace api_backend.Data
         public DbSet<CustomerPurchaseOrder> CustomerPurchaseOrders { get; set; }
         public DbSet<TripLocation> TripLocations { get; set; }
         public DbSet<VehicleCurrentLocation> VehicleCurrentLocations { get; set; }
+        public DbSet<RazorpayTransaction> RazorpayTransactions { get; set; }
 
         public int CurrentTenantId 
         { 
@@ -105,6 +106,7 @@ namespace api_backend.Data
             modelBuilder.Entity<Company>().HasQueryFilter(x => x.TenantId == CurrentTenantId);
             modelBuilder.Entity<SalesQuotation>().HasQueryFilter(x => x.TenantId == CurrentTenantId && x.CompanyId == CurrentCompanyId);
             modelBuilder.Entity<CustomerPurchaseOrder>().HasQueryFilter(x => x.TenantId == CurrentTenantId && x.CompanyId == CurrentCompanyId);
+            modelBuilder.Entity<RazorpayTransaction>().HasQueryFilter(x => x.TenantId == CurrentTenantId && x.CompanyId == CurrentCompanyId);
         }
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

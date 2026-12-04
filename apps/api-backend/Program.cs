@@ -85,6 +85,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<DotmoveLocationProvider>();
 builder.Services.AddScoped<MobileGpsLocationProvider>();
 builder.Services.AddScoped<ILocationService, LocationService>();
+builder.Services.AddScoped<IRazorpayService, RazorpayService>();
 
 builder.Services.AddCors(options =>
 {
@@ -211,6 +212,35 @@ using (var scope = app.Services.CreateScope())
                 ""UpdatedBy"" integer
             );
             CREATE INDEX IF NOT EXISTS ""IX_VehicleCurrentLocations_VehicleId"" ON ""VehicleCurrentLocations"" (""VehicleId"");
+
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""RazorpayOrderId"" text;
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""RazorpayPaymentId"" text;
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""PaidAmount"" numeric(18,2);
+
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaymentMethod"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaymentReference"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaidAt"" timestamp with time zone;
+
+            CREATE TABLE IF NOT EXISTS ""RazorpayTransactions"" (
+                ""Id"" SERIAL PRIMARY KEY,
+                ""Purpose"" text NOT NULL,
+                ""ReferenceId"" integer NOT NULL,
+                ""RazorpayOrderId"" text NOT NULL,
+                ""RazorpayPaymentId"" text,
+                ""RazorpaySignature"" text,
+                ""AmountPaise"" bigint NOT NULL,
+                ""Currency"" text NOT NULL DEFAULT 'INR',
+                ""Receipt"" text,
+                ""VerifiedAt"" timestamp with time zone,
+                ""Status"" text NOT NULL DEFAULT 'Created',
+                ""TenantId"" integer NOT NULL DEFAULT 1,
+                ""CompanyId"" integer NOT NULL DEFAULT 1,
+                ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT NOW(),
+                ""UpdatedAt"" timestamp with time zone,
+                ""CreatedBy"" integer,
+                ""UpdatedBy"" integer
+            );
+            CREATE INDEX IF NOT EXISTS ""IX_RazorpayTransactions_OrderId"" ON ""RazorpayTransactions"" (""RazorpayOrderId"");
 
             -- Clean up duplicate rows in VehicleCurrentLocations keeping only the latest location per vehicle
             DELETE FROM ""VehicleCurrentLocations""

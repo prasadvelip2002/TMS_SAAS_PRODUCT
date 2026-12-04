@@ -2,12 +2,19 @@
 
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { fetchApi, generateInvoiceEInvoice } from "@/lib/api";
+import {
+  fetchApi,
+  generateInvoiceEInvoice,
+  createRazorpayInvoiceOrder,
+  verifyRazorpayInvoicePayment,
+} from "@/lib/api";
+import { openRazorpayCheckout } from "@/lib/razorpay";
+import { toast } from "sonner";
 import { ProtoTable, Td } from "@/components/PrototypeUI";
 import { 
   Loader2, FileText, CheckSquare, Square, FilePlus, Search, Grid, List, 
   Plus, X, User, MessageCircle, CheckCircle, Clock, AlertTriangle, 
-  DollarSign, Printer, RefreshCw, ArrowRight, ShieldCheck
+  DollarSign, Printer, RefreshCw, ArrowRight, ShieldCheck, CreditCard
 } from "lucide-react";
 import Link from "next/link";
 
@@ -257,11 +264,47 @@ function CustomerInvoicingContent() {
     setPayingInvoiceId(id);
     try {
       await fetchApi(`/Finance/invoices/${id}/pay`, { method: "POST" });
-      setInvoices(prev => prev.map(inv => inv.id === id ? { ...inv, status: "Paid" } : inv));
-      alert("✅ Invoice marked as Paid! Receivables updated.");
+      setInvoices(prev => prev.map(inv => inv.id === id ? { ...inv, status: "Paid", paymentMethod: "Manual" } : inv));
+      toast.success("Invoice marked as Paid! Receivables updated.");
     } catch (e) {
       console.error(e);
-      alert("Failed to mark invoice as paid.");
+      toast.error("Failed to mark invoice as paid.");
+    } finally {
+      setPayingInvoiceId(null);
+    }
+  };
+
+  const handleRazorpayInvoicePay = async (inv: any) => {
+    setPayingInvoiceId(inv.id);
+    try {
+      const order = await createRazorpayInvoiceOrder(inv.id);
+      await openRazorpayCheckout({
+        keyId: order.keyId,
+        orderId: order.orderId,
+        amountPaise: order.amountPaise,
+        currency: order.currency || "INR",
+        name: "LogiPulse Freight Billing",
+        description: `Tax Invoice ${inv.invoiceNumber} (${inv.customer?.name || "Customer"})`,
+        prefill: order.prefill,
+        onSuccess: async (rzpRes) => {
+          const verified = await verifyRazorpayInvoicePayment(inv.id, {
+            razorpayOrderId: rzpRes.razorpay_order_id,
+            razorpayPaymentId: rzpRes.razorpay_payment_id,
+            razorpaySignature: rzpRes.razorpay_signature,
+          });
+          setInvoices(prev =>
+            prev.map(item =>
+              item.id === inv.id
+                ? { ...item, status: "Paid", paymentMethod: "Razorpay", paymentReference: verified?.paymentReference || rzpRes.razorpay_payment_id }
+                : item
+            )
+          );
+          toast.success(`Invoice ${inv.invoiceNumber} paid via Razorpay!`);
+        },
+        onError: (msg) => toast.error(msg),
+      });
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to initiate Razorpay invoice payment.");
     } finally {
       setPayingInvoiceId(null);
     }
@@ -605,19 +648,30 @@ function CustomerInvoicingContent() {
                           </button>
 
                           {!isPaid && (
-                            <button 
-                              onClick={() => handleMarkPaid(inv.id)}
-                              disabled={payingInvoiceId === inv.id}
-                              className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1 disabled:opacity-50"
-                              title="Record payment collection"
-                            >
-                              {payingInvoiceId === inv.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                              ) : (
+                            <>
+                              <button
+                                onClick={() => handleRazorpayInvoicePay(inv)}
+                                disabled={payingInvoiceId === inv.id}
+                                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1 disabled:opacity-50"
+                                title="Collect online payment via Razorpay Checkout"
+                              >
+                                {payingInvoiceId === inv.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                )}
+                                Pay Online
+                              </button>
+                              <button 
+                                onClick={() => handleMarkPaid(inv.id)}
+                                disabled={payingInvoiceId === inv.id}
+                                className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1 disabled:opacity-50"
+                                title="Record offline/manual payment collection"
+                              >
                                 <DollarSign className="w-3.5 h-3.5 text-blue-600" />
-                              )}
-                              Mark Paid
-                            </button>
+                                Mark Paid
+                              </button>
+                            </>
                           )}
                         </div>
                       </Td>
@@ -715,13 +769,23 @@ function CustomerInvoicingContent() {
                       </button>
 
                       {!isPaid && (
-                        <button 
-                          onClick={() => handleMarkPaid(inv.id)}
-                          disabled={payingInvoiceId === inv.id}
-                          className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1 disabled:opacity-50"
-                        >
-                          {payingInvoiceId === inv.id ? <Loader2 className="w-3 h-3 animate-spin" /> : "Paid"}
-                        </button>
+                        <>
+                          <button
+                            onClick={() => handleRazorpayInvoicePay(inv)}
+                            disabled={payingInvoiceId === inv.id}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1 disabled:opacity-50"
+                            title="Collect online payment via Razorpay Checkout"
+                          >
+                            {payingInvoiceId === inv.id ? <Loader2 className="w-3 h-3 animate-spin" /> : "Pay"}
+                          </button>
+                          <button 
+                            onClick={() => handleMarkPaid(inv.id)}
+                            disabled={payingInvoiceId === inv.id}
+                            className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1 disabled:opacity-50"
+                          >
+                            {payingInvoiceId === inv.id ? <Loader2 className="w-3 h-3 animate-spin" /> : "Paid"}
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

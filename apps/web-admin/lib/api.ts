@@ -323,3 +323,39 @@ export const reportTripBreakdownTransfer = (tripId: number, data: {
   body: JSON.stringify(data),
 });
 
+export const getRazorpayConfig = () => fetchApi('/Razorpay/config');
+
+export const createRazorpaySubscriptionOrder = (planId: number) =>
+  fetchApi('/Razorpay/subscriptions/create-order', {
+    method: 'POST',
+    body: JSON.stringify({ planId }),
+  });
+
+export const verifyRazorpaySubscriptionPayment = (data: {
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}) =>
+  fetchApi('/Razorpay/subscriptions/verify', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+
+export const createRazorpayInvoiceOrder = (invoiceId: number) =>
+  fetchApi(`/Razorpay/invoices/${invoiceId}/create-order`, {
+    method: 'POST',
+  });
+
+export const verifyRazorpayInvoicePayment = (
+  invoiceId: number,
+  data: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }
+) =>
+  fetchApi(`/Razorpay/invoices/${invoiceId}/verify`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+

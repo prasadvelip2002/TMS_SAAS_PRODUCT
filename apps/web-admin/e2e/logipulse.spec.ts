@@ -152,6 +152,7 @@ test.describe('LogiPulse TMS Full Browser E2E Suite', () => {
     await planBtn.click();
     await expect(page.getByText(/Select Subscription Plan/i)).toBeVisible();
     await expect(page.getByText(/Professional/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /via Razorpay/i }).first()).toBeVisible();
   });
 
   test('8. Mobile Compatibility: Driver Console & Public Tracking (390x844) @mobile', async ({ page }) => {
