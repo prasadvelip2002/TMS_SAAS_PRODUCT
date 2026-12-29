@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using api_backend.Data;
 using api_backend.Models;
@@ -12,19 +14,21 @@ namespace api_backend.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [AllowAnonymous]
     public class SeedController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly IWebHostEnvironment _env;
 
-        public SeedController(ApplicationDbContext context)
+        public SeedController(ApplicationDbContext context, IWebHostEnvironment env)
         {
             _context = context;
+            _env = env;
         }
 
         [HttpGet("make-platform-admin")]
         public async Task<IActionResult> MakeAdmin()
         {
+            if (!_env.IsDevelopment()) return NotFound();
             var user = await _context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == "admin@demo.com");
             if (user != null) {
                 user.Role = "Platform Admin";
@@ -37,6 +41,7 @@ namespace api_backend.Controllers
         [HttpPost("run")]
         public async Task<IActionResult> RunSeed()
         {
+            if (!_env.IsDevelopment()) return NotFound();
             var tenant = await _context.Tenants.FirstOrDefaultAsync();
             if (tenant == null) return BadRequest(new { message = "No tenant found. Please run auth setup first." });
             int tId = tenant.Id;

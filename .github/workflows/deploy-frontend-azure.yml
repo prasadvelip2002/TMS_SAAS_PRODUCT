@@ -1,0 +1,51 @@
+name: Deploy Frontend Web Admin to Azure App Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web-admin/**'
+      - '.github/workflows/deploy-frontend-azure.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web-admin/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/web-admin
+        run: npm ci
+
+      - name: Build Next.js standalone bundle
+        working-directory: apps/web-admin
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_RAZORPAY_KEY_ID: ${{ vars.NEXT_PUBLIC_RAZORPAY_KEY_ID }}
+        run: npm run build
+
+      - name: Prepare standalone package
+        working-directory: apps/web-admin
+        run: |
+          mkdir -p deploy-pkg/.next
+          cp -r .next/standalone/. deploy-pkg/
+          cp -r .next/static deploy-pkg/.next/static
+          cp -r public deploy-pkg/public
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_FRONTEND_APP_NAME }}
+          publish-profile: ${{ secrets.AZURE_FRONTEND_PUBLISH_PROFILE }}
+          package: apps/web-admin/deploy-pkg

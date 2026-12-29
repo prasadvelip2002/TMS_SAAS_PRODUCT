@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using api_backend.Data;
 using api_backend.Models;
+using api_backend.Services;
 
 namespace api_backend.Controllers
 {
@@ -53,12 +54,13 @@ namespace api_backend.Controllers
             var user = new User 
             { 
                 Name = "Admin", 
-                Email = request.AdminEmail, 
-                PasswordHash = request.AdminPassword, 
+                Email = request.AdminEmail.Trim().ToLower(), 
+                PasswordHash = string.Empty, 
                 Role = "Tenant Admin",
                 TenantId = tenant.Id,
                 CompanyId = company.Id
             };
+            user.PasswordHash = SecurityHelper.HashPassword(user, request.AdminPassword);
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 

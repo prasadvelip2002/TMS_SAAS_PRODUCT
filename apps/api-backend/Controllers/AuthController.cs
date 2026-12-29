@@ -6,6 +6,7 @@ using System.Text;
 using api_backend.Data;
 using Microsoft.EntityFrameworkCore;
 using api_backend.Models;
+using api_backend.Services;
 using System;
 using System.Threading.Tasks;
 
@@ -35,21 +36,22 @@ namespace api_backend.Controllers
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
         {
             // Dynamic Driver Login via Phone Number
-            if (!string.IsNullOrEmpty(request.Phone))
+            if (!string.IsNullOrWhiteSpace(request.Phone))
             {
-                var driver = await _context.Drivers.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Phone == request.Phone);
-                if (driver == null) 
+                var normalizedPhone = request.Phone.Trim();
+                var driver = await _context.Drivers
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(d => d.Phone == normalizedPhone);
+                if (driver == null)
                 {
-                    // Fallback to the seeded driver if they just type anything for demo purposes
-                    driver = await _context.Drivers.IgnoreQueryFilters().FirstOrDefaultAsync();
-                    if (driver == null) return Unauthorized(new { message = "No drivers exist in system." });
+                    return Unauthorized(new { message = "No driver registered with this phone number." });
                 }
 
                 var demoTenantId = driver.TenantId;
                 var demoCompanyId = driver.CompanyId;
                 var demoUserId = driver.Id;
                 
-                var demoKey = _configuration["Jwt:Key"] ?? "SuperSecretKeyForTransportManagementSystem!123";
+                var demoKey = SecurityHelper.GetJwtSigningKey(_configuration);
                 var demoSecurityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(demoKey));
                 var demoCredentials = new SigningCredentials(demoSecurityKey, SecurityAlgorithms.HmacSha256);
 
@@ -76,17 +78,29 @@ namespace api_backend.Controllers
                 });
             }
 
-            var user = await _context.Users
-                .IgnoreQueryFilters()
-                .Include(u => u.Branch)
-                .FirstOrDefaultAsync(u => u.Email == request.Email && u.PasswordHash == request.Password);
-
-            if (user == null)
+            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
             {
                 return Unauthorized(new { message = "Invalid email or password" });
             }
 
-            var jwtKey = _configuration["Jwt:Key"] ?? "SuperSecretKeyForTransportManagementSystem!123";
+            var normalizedEmail = request.Email.Trim().ToLower();
+            var user = await _context.Users
+                .IgnoreQueryFilters()
+                .Include(u => u.Branch)
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+
+            if (user == null || !SecurityHelper.VerifyPassword(user, request.Password, out bool needsUpgrade))
+            {
+                return Unauthorized(new { message = "Invalid email or password" });
+            }
+
+            if (needsUpgrade)
+            {
+                user.PasswordHash = SecurityHelper.HashPassword(user, request.Password);
+                await _context.SaveChangesAsync();
+            }
+
+            var jwtKey = SecurityHelper.GetJwtSigningKey(_configuration);
             var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
             var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
 
@@ -142,6 +156,15 @@ namespace api_backend.Controllers
         [HttpPost("setup")]
         public async Task<IActionResult> Setup([FromBody] SetupRequest request)
         {
+            var normalizedEmail = request.AdminEmail.Trim().ToLower();
+            var existingEmail = await _context.Users
+                .IgnoreQueryFilters()
+                .AnyAsync(u => u.Email.ToLower() == normalizedEmail);
+            if (existingEmail)
+            {
+                return BadRequest(new { message = "A user with this email address already exists." });
+            }
+
             var tenant = new Tenant { Name = request.TenantName };
             _context.Tenants.Add(tenant);
             await _context.SaveChangesAsync();
@@ -165,15 +188,16 @@ namespace api_backend.Controllers
 
             var user = new User 
             { 
-                Name = request.AdminName, 
-                Email = request.AdminEmail, 
-                Phone = request.AdminPhone,
-                PasswordHash = request.AdminPassword, 
+                Name = request.AdminName.Trim(), 
+                Email = normalizedEmail, 
+                Phone = request.AdminPhone?.Trim(),
+                PasswordHash = string.Empty, 
                 Role = "Tenant Admin",
                 BranchId = defaultBranch.Id,
                 TenantId = tenant.Id,
                 CompanyId = company.Id
             };
+            user.PasswordHash = SecurityHelper.HashPassword(user, request.AdminPassword);
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 

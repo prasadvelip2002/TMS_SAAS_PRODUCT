@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using api_backend.Data;
 using api_backend.Models;
+using api_backend.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -143,10 +144,11 @@ namespace api_backend.Controllers
                 Name = req.Name.Trim(),
                 Email = req.Email.Trim().ToLower(),
                 Phone = req.Phone?.Trim(),
-                PasswordHash = req.Password, // Same hashing approach as AuthController
+                PasswordHash = string.Empty,
                 Role = targetRole,
                 BranchId = targetBranchId
             };
+            user.PasswordHash = SecurityHelper.HashPassword(user, req.Password);
 
             if (_context.CurrentTenantId <= 0)
             {
@@ -212,7 +214,7 @@ namespace api_backend.Controllers
             if (req.Phone != null) user.Phone = req.Phone.Trim();
             if (!string.IsNullOrWhiteSpace(req.Role)) user.Role = req.Role.Trim();
             if (isGlobalAdmin && req.BranchId.HasValue) user.BranchId = req.BranchId.Value > 0 ? req.BranchId.Value : null;
-            if (!string.IsNullOrWhiteSpace(req.Password)) user.PasswordHash = req.Password;
+            if (!string.IsNullOrWhiteSpace(req.Password)) user.PasswordHash = SecurityHelper.HashPassword(user, req.Password);
 
             await _context.SaveChangesAsync();
             return Ok(new { message = "User updated successfully" });

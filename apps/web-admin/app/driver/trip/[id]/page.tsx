@@ -282,7 +282,7 @@ export default function DriverTripMobilePage() {
     setError(null);
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       const res = await fetch(`${getApiBase()}/Locations/driver/trip/${idToLoad}`, {
         signal: controller.signal
       });
