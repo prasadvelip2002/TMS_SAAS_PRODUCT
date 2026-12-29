@@ -36,9 +36,11 @@ import {
   Sliders,
   Sparkles,
   AlertTriangle,
-  Target
+  Target,
+  Share2
 } from "lucide-react";
-import { fetchApi } from "@/lib/api";
+import Link from "next/link";
+import { fetchApi, notifyTripDriverWhatsApp, sendWhatsAppMessage } from "@/lib/api";
 import { fetchRoadRoute, calculateHaversineKm } from "@/lib/routing";
 
 function getHeadingCardinal(bearing?: number) {
@@ -108,6 +110,37 @@ export default function GlobalMapDashboard() {
   const [autoFollow, setAutoFollow] = useState<boolean>(true);
   const [recenterTrigger, setRecenterTrigger] = useState<number>(0);
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
+  const [waToast, setWaToast] = useState<string | null>(null);
+
+  const sendDirectDriverWhatsApp = async (
+    opts: { tripId?: number; phone?: string; driverName?: string; message?: string; templateName?: string },
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    try {
+      let res: any;
+      if (!opts.message && opts.tripId) {
+        res = await notifyTripDriverWhatsApp(opts.tripId);
+      } else if (opts.phone && opts.message) {
+        res = await sendWhatsAppMessage({
+          phoneNumber: opts.phone,
+          recipientName: opts.driverName || "Driver",
+          templateName: opts.templateName || "custom",
+          message: opts.message,
+          relatedTripId: opts.tripId,
+        });
+      }
+      setWaToast(
+        res?.success
+          ? `✅ WhatsApp sent directly via Business API to ${opts.driverName || "Driver"}`
+          : `⚠️ ${res?.errorMessage || "WhatsApp API dispatch failed"}`
+      );
+      setTimeout(() => setWaToast(null), 4000);
+    } catch (err: any) {
+      setWaToast(`⚠️ ${err?.message || "Failed to send WhatsApp message"}`);
+      setTimeout(() => setWaToast(null), 4000);
+    }
+  };
 
   // Dynamic Highway Road Geometry & Available Trips
   const [activeRouteCoords, setActiveRouteCoords] = useState<[number, number][]>([]);
@@ -712,6 +745,11 @@ export default function GlobalMapDashboard() {
   return (
     <>
       <div className="h-[calc(100vh-4rem)] md:h-[calc(100vh-6rem)] -m-2.5 sm:-m-4 md:-m-6 flex flex-col md:flex-row overflow-hidden animate-in fade-in duration-300 bg-slate-950 relative">
+        {waToast && (
+          <div className="fixed top-4 right-4 z-[9999] bg-slate-900 border border-emerald-500/40 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
+            <span>{waToast}</span>
+          </div>
+        )}
         
         {/* Mobile View Switcher */}
         <div className="md:hidden flex items-center bg-slate-950 p-2 border-b border-slate-800 gap-2 shrink-0 z-20">
@@ -1229,16 +1267,19 @@ export default function GlobalMapDashboard() {
                             ) : (
                               <>
                                 {v.driverPhone ? (
-                                  <a
-                                    href={`https://wa.me/${v.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *LogiPulse Dispatch · Start Live Trip Tracking*\n\nHello *${v.driver}*,\nTrip #${v.tripId} (${v.num}) has been assigned.\n\n📍 Tap this link on your smartphone to turn ON your live GPS location:\n👉 ${getDriverTrackingUrl(v.tripId, true)}\n\n(Origin: ${v.source} ➔ Destination: ${v.dest})`)}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
+                                  <button
+                                    type="button"
+                                    onClick={(e) =>
+                                      sendDirectDriverWhatsApp(
+                                        { tripId: v.tripId, phone: v.driverPhone, driverName: v.driver },
+                                        e
+                                      )
+                                    }
                                     className="py-1 px-2 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg text-emerald-300 font-bold flex items-center justify-center gap-1 transition text-[11px]"
-                                    title={`Send tracking link to driver WhatsApp (${v.driverPhone})`}
+                                    title={`Send tracking link directly via WhatsApp API (${v.driverPhone})`}
                                   >
                                     <MessageSquare className="w-3 h-3 fill-current" /> WA Link
-                                  </a>
+                                  </button>
                                 ) : null}
                                 <a
                                   href={getDriverTrackingUrl(v.tripId)}
@@ -1503,15 +1544,22 @@ export default function GlobalMapDashboard() {
                             >
                               <Phone className="w-3.5 h-3.5" />
                             </a>
-                            <a
-                              href={`https://wa.me/${activeVehicle.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${activeVehicle.driver}, checking in on Trip #${activeVehicle.tripId} (${activeVehicle.num}).`)}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                sendDirectDriverWhatsApp({
+                                  tripId: activeVehicle.tripId,
+                                  phone: activeVehicle.driverPhone,
+                                  driverName: activeVehicle.driver,
+                                  message: `Hi ${activeVehicle.driver}, checking in on Trip #${activeVehicle.tripId} (${activeVehicle.num}). Please share live status.`,
+                                  templateName: "trip_checkin",
+                                })
+                              }
                               className="p-2 bg-green-950/80 hover:bg-green-900 border border-green-700/60 text-green-300 rounded-xl transition"
-                              title="WhatsApp Driver"
+                              title="Send WhatsApp Check-In Directly via API"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
-                            </a>
+                            </button>
                           </>
                         )}
                         <button
@@ -1549,17 +1597,22 @@ export default function GlobalMapDashboard() {
 
                         {activeVehicle.driverPhone && (
                           <div className="grid grid-cols-2 gap-1.5 pt-1">
-                            <a
-                              href={`https://wa.me/${activeVehicle.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                `🚨 *URGENT ROUTE DEVIATION WARNING - LogiPulse Dispatch*\n\nHello *${activeVehicle.driver}*,\nOur satellite corridor tracking has detected that vehicle *${activeVehicle.num}* on Trip #${activeVehicle.tripId} has strayed *${activeVehicle.deviationDistanceKm} km* away from the assigned highway route (${activeVehicle.source} ➔ ${activeVehicle.dest}).\n\nPlease immediately return to the designated route corridor or reply with your reason for deviation.`
-                              )}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                sendDirectDriverWhatsApp({
+                                  tripId: activeVehicle.tripId,
+                                  phone: activeVehicle.driverPhone,
+                                  driverName: activeVehicle.driver,
+                                  templateName: "route_deviation_warning",
+                                  message: `🚨 *URGENT ROUTE DEVIATION WARNING - LogiPulse Dispatch*\n\nHello *${activeVehicle.driver}*,\nOur satellite corridor tracking has detected that vehicle *${activeVehicle.num}* on Trip #${activeVehicle.tripId} has strayed *${activeVehicle.deviationDistanceKm} km* away from the assigned highway route (${activeVehicle.source} ➔ ${activeVehicle.dest}).\n\nPlease immediately return to the designated route corridor or reply with your reason for deviation.`,
+                                })
+                              }
                               className="py-1.5 px-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] rounded-lg transition flex items-center justify-center gap-1 shadow-md text-center"
                             >
                               <MessageSquare className="w-3 h-3 fill-current" />
                               <span>WhatsApp Warning</span>
-                            </a>
+                            </button>
 
                             <a
                               href={`tel:${activeVehicle.driverPhone}`}
@@ -1623,15 +1676,20 @@ export default function GlobalMapDashboard() {
                         ) : (
                           <>
                             {activeVehicle.driverPhone && (
-                              <a
-                                href={`https://wa.me/${activeVehicle.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *LogiPulse Dispatch · Start Live Trip Tracking*\n\nHello *${activeVehicle.driver}*,\nTrip #${activeVehicle.tripId} (${activeVehicle.num}) has been assigned.\n\n📍 Please tap this link on your smartphone to turn ON your live GPS location:\n👉 ${getDriverTrackingUrl(activeVehicle.tripId, true)}\n\n(Origin: ${activeVehicle.source} ➔ Destination: ${activeVehicle.dest})`)}`}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  sendDirectDriverWhatsApp({
+                                    tripId: activeVehicle.tripId,
+                                    phone: activeVehicle.driverPhone,
+                                    driverName: activeVehicle.driver,
+                                  })
+                                }
                                 className="w-full py-2 px-3 bg-green-600 hover:bg-green-500 text-white font-black text-xs rounded-xl shadow-lg transition flex items-center justify-center gap-1.5 text-center"
                               >
                                 <MessageSquare className="w-3.5 h-3.5 fill-current" />
                                 <span>Send GPS Tracking Link via WhatsApp</span>
-                              </a>
+                              </button>
                             )}
 
                             <div className="flex items-center gap-1.5">
@@ -2115,6 +2173,26 @@ export default function GlobalMapDashboard() {
                         <ExternalLink className="w-3.5 h-3.5 text-blue-400" />
                         Driver App
                       </a>
+
+                      <a
+                        href={`/track/${activeVehicle.shareToken || activeVehicle.tripId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="py-1.5 px-3 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 rounded-xl text-blue-300 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        title="Open consignee live GPS tracking view"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-blue-400" />
+                        Consignee Track
+                      </a>
+
+                      <Link
+                        href={`/trips/${activeVehicle.tripId}/tracking`}
+                        className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        title="Open full dedicated trip radar"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+                        Trip Radar
+                      </Link>
                     </div>
                   </div>
                 </div>

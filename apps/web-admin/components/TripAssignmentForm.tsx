@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { assignTrip, getVendors, getVehicles, getDrivers } from "@/lib/api";
+import { assignTrip, getVendors, getVehicles, getDrivers, notifyTripDriverWhatsApp } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { formatTime12H } from "@/lib/utils";
 import { MessageSquare, CheckCircle2, Send, ExternalLink, ShieldCheck, AlertCircle } from "lucide-react";
@@ -22,6 +22,8 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [sendingDirectWa, setSendingDirectWa] = useState(false);
+  const [directWaStatus, setDirectWaStatus] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     vendorId: "",
@@ -33,6 +35,10 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
     advanceAmount: "0",
     startingKM: "",
     tripStartDate: new Date().toISOString().split('T')[0],
+    ewayBillNumber: "",
+    ewayBillConsignmentValue: "",
+    ewayBillDocumentNo: "",
+    ewayBillValidUntil: "",
   });
 
   useEffect(() => {
@@ -59,6 +65,10 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
         advanceAmount: parseFloat(formData.advanceAmount || "0"),
         startingKM: formData.startingKM ? parseFloat(formData.startingKM) : null,
         tripStartDate: new Date(formData.tripStartDate).toISOString(),
+        ewayBillNumber: formData.ewayBillNumber.trim() || null,
+        ewayBillConsignmentValue: formData.ewayBillConsignmentValue ? parseFloat(formData.ewayBillConsignmentValue) : null,
+        ewayBillDocumentNo: formData.ewayBillDocumentNo.trim() || null,
+        ewayBillValidUntil: formData.ewayBillValidUntil ? new Date(formData.ewayBillValidUntil).toISOString() : null,
       });
 
       const assignedTripId = res?.id || res?.tripId || res?.trip?.id || indent?.id;
@@ -146,17 +156,30 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
             </a>
 
             {assignedTripSuccess.driverPhone && (
-              <a
-                // Previous TransitFlow link:
-                // href={assignedTripSuccess.shareUrl || `https://wa.me/${assignedTripSuccess.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *TransitFlow · Trip Assignment*\n\nHello *${assignedTripSuccess.driverName}*,\nTrip #${assignedTripSuccess.tripId} has been assigned to you (${assignedTripSuccess.vehicleNumber}).\n\n📍 Tap this link to turn ON your GPS and start the trip:\n👉 ${assignedTripSuccess.trackingUrl}`)}`}
-                href={assignedTripSuccess.shareUrl || `https://wa.me/${assignedTripSuccess.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(`🚛 *LogiPulse · Trip Assignment*\n\nHello *${assignedTripSuccess.driverName}*,\nTrip #${assignedTripSuccess.tripId} has been assigned to you (${assignedTripSuccess.vehicleNumber}).\n\n📍 Tap this link to turn ON your GPS and start the trip:\n👉 ${assignedTripSuccess.trackingUrl}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow transition"
+              <button
+                type="button"
+                disabled={sendingDirectWa}
+                onClick={async () => {
+                  setSendingDirectWa(true);
+                  setDirectWaStatus(null);
+                  try {
+                    const waRes: any = await notifyTripDriverWhatsApp(assignedTripSuccess.tripId);
+                    setDirectWaStatus(
+                      waRes?.success
+                        ? `✅ Dispatched via Business API (${waRes?.status || "Delivered"})`
+                        : waRes?.errorMessage || "Dispatch failed"
+                    );
+                  } catch (err: any) {
+                    setDirectWaStatus(err?.message || "Failed to send WhatsApp API dispatch");
+                  } finally {
+                    setSendingDirectWa(false);
+                  }
+                }}
+                className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow transition disabled:opacity-60"
               >
                 <MessageSquare className="w-4 h-4 fill-current" />
-                <span>Open WhatsApp Chat Directly</span>
-              </a>
+                <span>{sendingDirectWa ? "Sending via API..." : directWaStatus || "Send WhatsApp Dispatch Now"}</span>
+              </button>
             )}
 
             <button
@@ -358,6 +381,53 @@ export function TripAssignmentForm({ indent, onSuccess }: { indent: any, onSucce
                 className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium"
                 value={formData.tripStartDate}
                 onChange={e => setFormData({...formData, tripStartDate: e.target.value})}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* GST E-Way Bill Compliance (Optional at Dispatch) */}
+        <div className="border-t border-slate-200 pt-4 col-span-1 sm:col-span-2">
+          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3">GST E-Way Bill (If Cargo &gt; ₹50,000)</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">12-Digit EWB No.</label>
+              <input
+                type="text"
+                maxLength={12}
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-mono font-semibold"
+                value={formData.ewayBillNumber}
+                onChange={e => setFormData({...formData, ewayBillNumber: e.target.value.replace(/\D/g, "")})}
+                placeholder="Optional 12 digits"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Goods Value (₹)</label>
+              <input
+                type="number"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold"
+                value={formData.ewayBillConsignmentValue}
+                onChange={e => setFormData({...formData, ewayBillConsignmentValue: e.target.value})}
+                placeholder="e.g. 250000"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Goods Invoice No.</label>
+              <input
+                type="text"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium"
+                value={formData.ewayBillDocumentNo}
+                onChange={e => setFormData({...formData, ewayBillDocumentNo: e.target.value})}
+                placeholder="Consignor Inv #"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-600">Valid Until</label>
+              <input
+                type="datetime-local"
+                className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium"
+                value={formData.ewayBillValidUntil}
+                onChange={e => setFormData({...formData, ewayBillValidUntil: e.target.value})}
               />
             </div>
           </div>

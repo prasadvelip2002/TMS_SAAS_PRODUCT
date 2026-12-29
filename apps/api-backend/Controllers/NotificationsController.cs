@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -51,6 +51,19 @@ namespace api_backend.Controllers
             await _context.SaveChangesAsync();
 
             return NoContent();
+        }
+
+        // PUT: api/Notifications/MarkAllAsRead
+        [HttpPut("MarkAllAsRead")]
+        public async Task<IActionResult> MarkAllAsRead()
+        {
+            var unread = await _context.Notifications.Where(n => !n.IsRead).ToListAsync();
+            foreach (var n in unread)
+            {
+                n.IsRead = true;
+            }
+            await _context.SaveChangesAsync();
+            return Ok(new { updated = unread.Count });
         }
     }
 }

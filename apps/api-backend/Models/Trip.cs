@@ -45,6 +45,16 @@ namespace api_backend.Models
         public decimal? StartingKM { get; set; }
         public decimal? EndingKM { get; set; }
         public string? EwayBillNumber { get; set; }
+        public DateTime? EwayBillGeneratedAt { get; set; }
+        public DateTime? EwayBillValidUntil { get; set; }
+        public decimal? EwayBillConsignmentValue { get; set; }
+        public string? EwayBillDocumentNo { get; set; }
+        public string? EwayBillIrn { get; set; }
+        public int? EwayBillDistanceKm { get; set; }
+        public string? EwayBillPartBStatus { get; set; } // Pending, Updated, NotRequired
+        public DateTime? EwayBillPartBUpdatedAt { get; set; }
+        public string? EwayBillVehicleHistoryJson { get; set; }
+        public string? EwayBillPdfUrl { get; set; }
         public decimal? TollCharges { get; set; }
         public decimal? FuelAdvance { get; set; }
 
@@ -71,6 +81,14 @@ namespace api_backend.Models
         public bool IsVendorSettled { get; set; } = false;
 
         public string? CostBreakdownJson { get; set; }
+
+        public bool IsBreakdown { get; set; } = false;
+        public string? BreakdownLocation { get; set; }
+        public string? BreakdownReason { get; set; }
+        public DateTime? BreakdownAt { get; set; }
+        public decimal? BreakdownOdometerKm { get; set; }
+        public string? PreviousVehicleNumber { get; set; }
+        public decimal? TransshipmentCharges { get; set; }
 
         [System.ComponentModel.DataAnnotations.Schema.NotMapped]
         public object? WhatsAppNotification { get; set; }

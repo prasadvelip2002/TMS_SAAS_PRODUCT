@@ -22,6 +22,7 @@ import {
   Wallet, 
   Map as MapIcon, 
   Building2, 
+  ShieldCheck,
   X 
 } from "lucide-react";
 
@@ -125,6 +126,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         { href: '/trips/sales', label: 'Sales', icon: Handshake, roles: ALL_OPERATIONAL },
         { href: '/trips/confirmation', label: 'Trip Confirmation Sheet', icon: Paperclip, roles: ALL_OPERATIONAL },
         { href: '/trips/assignment', label: 'Trip Assignment', icon: Handshake, roles: ALL_OPERATIONAL },
+        { href: '/trips/eway-bills', label: 'E-Way Bill Monitor', icon: ShieldCheck, roles: ALL_OPERATIONAL },
         { href: '/trips/pod', label: 'POD Review', icon: Camera, roles: ALL_OPERATIONAL },
         { href: '/automation', label: 'Automation Logs', icon: Bot, roles: ALL_OPERATIONAL },
       ]

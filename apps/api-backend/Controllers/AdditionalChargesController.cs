@@ -76,6 +76,10 @@ namespace api_backend.Controllers
         [HttpPost]
         public async Task<ActionResult<AdditionalCharge>> PostAdditionalCharge(AdditionalCharge charge)
         {
+            if (charge.Amount <= 0)
+            {
+                return BadRequest(new { message = "Additional charge amount must be greater than zero." });
+            }
             if (string.IsNullOrEmpty(charge.Status))
             {
                 charge.Status = "Approved";

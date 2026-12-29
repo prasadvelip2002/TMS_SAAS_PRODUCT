@@ -95,6 +95,7 @@ namespace api_backend.Controllers
                 s.LegType,
                 s.TripId,
                 s.CostBreakdownJson,
+                s.MagicLinkToken,
                 s.CreatedAt,
                 PONumber = pos.FirstOrDefault(p => p.SalesQuotationId == s.Id || p.IndentId == s.IndentId)?.PONumber
             });
@@ -131,6 +132,7 @@ namespace api_backend.Controllers
                 s.LegType,
                 s.TripId,
                 s.CostBreakdownJson,
+                s.MagicLinkToken,
                 s.CreatedAt,
                 PONumber = pos.FirstOrDefault(p => p.SalesQuotationId == s.Id || p.IndentId == s.IndentId)?.PONumber
             });

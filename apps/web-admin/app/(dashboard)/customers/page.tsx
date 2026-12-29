@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { fetchApi } from "@/lib/api";
 import { ProtoTable, Td, ProtoButton } from "@/components/PrototypeUI";
-import { Search, Grid, List, Plus, Users, UserPlus, X, Activity } from "lucide-react";
+import { Search, Grid, List, Plus, Users, UserPlus, X, Activity, RefreshCw, CheckCircle2, FileSpreadsheet, Receipt, AlertTriangle } from "lucide-react";
+import Link from "next/link";
 
 interface Customer {
   id: number;
@@ -51,27 +52,49 @@ export default function CustomersPage() {
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PENDING_KYC' | 'ON_HOLD'>('ALL');
 
-  const filteredCustomers = customers.filter(c => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      c.name?.toLowerCase().includes(q) ||
-      c.code?.toLowerCase().includes(q) ||
-      c.phone?.toLowerCase().includes(q) ||
-      c.gstin?.toLowerCase().includes(q) ||
-      c.email?.toLowerCase().includes(q) ||
-      c.city?.toLowerCase().includes(q) ||
-      c.state?.toLowerCase().includes(q) ||
-      c.contactPerson?.toLowerCase().includes(q) ||
-      c.status?.toLowerCase().includes(q)
-    );
-  });
+  const metrics = useMemo(() => {
+    let active = 0;
+    let pendingKyc = 0;
+    let onHold = 0;
+    let contracted = 0;
+    customers.forEach(c => {
+      if (c.status === 'Active') active++;
+      else if (c.status === 'Pending KYC') pendingKyc++;
+      else if (c.status === 'On Hold') onHold++;
+      if ((c as any).customerType === 'Contract' || (c.rateContract && c.rateContract !== 'Draft')) contracted++;
+    });
+    return { total: customers.length, active, pendingKyc, onHold, contracted };
+  }, [customers]);
+
+  const filteredCustomers = useMemo(() => {
+    return customers.filter(c => {
+      if (statusFilter === 'ACTIVE' && c.status !== 'Active') return false;
+      if (statusFilter === 'PENDING_KYC' && c.status !== 'Pending KYC') return false;
+      if (statusFilter === 'ON_HOLD' && c.status !== 'On Hold') return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        c.name?.toLowerCase().includes(q) ||
+        c.code?.toLowerCase().includes(q) ||
+        c.phone?.toLowerCase().includes(q) ||
+        c.gstin?.toLowerCase().includes(q) ||
+        c.email?.toLowerCase().includes(q) ||
+        c.city?.toLowerCase().includes(q) ||
+        c.state?.toLowerCase().includes(q) ||
+        c.contactPerson?.toLowerCase().includes(q) ||
+        c.status?.toLowerCase().includes(q)
+      );
+    });
+  }, [customers, statusFilter, searchQuery]);
 
   const loadCustomers = async () => {
+    setIsLoading(true);
     try {
       const data = await fetchApi("/Customers");
-      setCustomers(data);
+      setCustomers(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("Failed to fetch customers:", error);
     } finally {
@@ -82,6 +105,23 @@ export default function CustomersPage() {
   useEffect(() => {
     loadCustomers();
   }, []);
+
+  const openAddForm = async () => {
+    const localMax = customers.reduce((max, c) => {
+      const m = (c.code || "").trim().match(/^CUST\s*-?\s*(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return Math.max(max, n, c.id || 0);
+    }, 0);
+    const optimisticCode = `CUST-${String(localMax + 1).padStart(4, "0")}`;
+    setFormData({ ...DEFAULT_FORM, code: optimisticCode });
+    setIsFormOpen(true);
+    try {
+      const res: any = await fetchApi("/Customers/next-code");
+      if (res?.code) {
+        setFormData(prev => (prev.id === 0 ? { ...prev, code: res.code } : prev));
+      }
+    } catch { /* keep optimistic code */ }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,9 +143,9 @@ export default function CustomersPage() {
       setFormData(DEFAULT_FORM);
       setIsFormOpen(false);
       loadCustomers();
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      alert("Failed to save customer");
+      alert(error?.message || "Failed to save customer");
     } finally {
       setIsSubmitting(false);
     }
@@ -152,18 +192,92 @@ export default function CustomersPage() {
   return (
     <div className="max-w-[1600px] mx-auto pb-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Customer Management</h1>
-          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">Manage customer profiles and track service history.</p>
+          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">Manage customer profiles, GSTIN KYC, credit terms, and quick billing.</p>
         </div>
-        <button 
-          onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 w-full sm:w-auto shrink-0 text-xs sm:text-sm"
-        >
-          <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
-          Add Customer
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/customers/contract"
+            className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-2xs transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+            Rate Contracts
+          </Link>
+          <button
+            onClick={loadCustomers}
+            title="Refresh Customers"
+            className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-xs"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+          <button 
+            onClick={openAddForm}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 sm:px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center justify-center gap-2 shrink-0 text-xs sm:text-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Add Customer
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Total Customers</span>
+            <Users className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-2xl font-black text-slate-900">{metrics.total}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Active & spot shippers</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Active Accounts</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-2xl font-black text-emerald-600">{metrics.active}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Approved for booking</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Contract Accounts</span>
+            <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="text-2xl font-black text-indigo-600">{metrics.contracted}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Annual / rate contracts</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">KYC / Hold Attention</span>
+            <AlertTriangle className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-black text-amber-600">{metrics.pendingKyc + metrics.onHold}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{metrics.pendingKyc} Pending KYC • {metrics.onHold} On Hold</div>
+        </div>
+      </div>
+
+      {/* Filter Chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
+        {[
+          { key: 'ALL', label: `All Customers (${metrics.total})` },
+          { key: 'ACTIVE', label: `Active (${metrics.active})` },
+          { key: 'PENDING_KYC', label: `Pending KYC (${metrics.pendingKyc})` },
+          { key: 'ON_HOLD', label: `On Hold (${metrics.onHold})` },
+        ].map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setStatusFilter(tab.key as any)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              statusFilter === tab.key
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Search & Toolbar */}
@@ -224,7 +338,7 @@ export default function CustomersPage() {
              </button>
            ) : (
              <button 
-               onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+               onClick={openAddForm}
                className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2"
              >
                <UserPlus className="w-5 h-5" />
@@ -243,12 +357,22 @@ export default function CustomersPage() {
                 <Td className="text-[12px] text-muted-text font-medium">{c.rateContract || "Draft"}</Td>
                 <Td>{getStatusBadge(c.status)}</Td>
                 <Td>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }}
-                    className="text-muted-text hover:text-alert text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    Delete
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/payments/invoices?customerId=${c.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Raise Invoice for Customer"
+                      className="text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <Receipt className="w-3 h-3" /> Bill
+                    </Link>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }}
+                      className="text-muted-text hover:text-alert text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </Td>
               </tr>
             ))}
@@ -334,8 +458,8 @@ export default function CustomersPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Code</label>
-                      <input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm" placeholder="e.g. CUST-001" />
+                      <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Code (Auto if blank)</label>
+                      <input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value.toUpperCase()})} className="w-full border border-slate-200 rounded-xl px-4 py-3 text-[14px] bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" placeholder="Auto (e.g. CUST-0001)" />
                     </div>
                     <div>
                       <label className="block text-[11.5px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Status</label>

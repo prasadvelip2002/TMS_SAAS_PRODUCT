@@ -1,0 +1,36 @@
+name: Deploy Backend API to Azure App Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/api-backend/**'
+      - '.github/workflows/deploy-backend-azure.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore apps/api-backend/api-backend.csproj
+
+      - name: Publish backend
+        run: dotnet publish apps/api-backend/api-backend.csproj -c Release -o ./publish-backend
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_BACKEND_APP_NAME }}
+          publish-profile: ${{ secrets.AZURE_BACKEND_PUBLISH_PROFILE }}
+          package: ./publish-backend

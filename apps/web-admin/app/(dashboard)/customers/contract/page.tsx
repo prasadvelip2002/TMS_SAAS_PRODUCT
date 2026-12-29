@@ -365,9 +365,9 @@ export default function ContractCustomersPage() {
       setIsFormOpen(false);
       loadCustomers();
       loadMasterRates();
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      alert("Failed to save customer and rate contracts.");
+      alert(error?.message || "Failed to save customer and rate contracts.");
     } finally {
       setIsSubmitting(false);
     }
@@ -496,6 +496,24 @@ export default function ContractCustomersPage() {
     ? Math.round(masterRates.reduce((acc, r) => acc + (Number(r.rate) || 0), 0) / masterRates.length)
     : 0;
 
+  const openAddForm = async () => {
+    const localMax = customers.reduce((max, c) => {
+      const m = (c.code || "").trim().match(/^CUST\s*-?\s*(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return Math.max(max, n, c.id || 0);
+    }, 0);
+    const optimisticCode = `CUST-${String(localMax + 1).padStart(4, "0")}`;
+    setFormData({ ...DEFAULT_FORM, code: optimisticCode });
+    setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0, remarks: "" }]);
+    setIsFormOpen(true);
+    try {
+      const res: any = await fetchApi("/Customers/next-code");
+      if (res?.code) {
+        setFormData(prev => (prev.id === 0 ? { ...prev, code: res.code } : prev));
+      }
+    } catch { /* keep optimistic code */ }
+  };
+
   return (
     <div className="max-w-[1600px] mx-auto pb-10">
       {/* Header */}
@@ -517,13 +535,7 @@ export default function ContractCustomersPage() {
             </button>
           )}
           <button 
-            onClick={() => { 
-              setFormData(DEFAULT_FORM); 
-              setRatesList([
-                { source: "", destination: "", vehicleType: "20 Ft Container", rate: 0, remarks: "" }
-              ]);
-              setIsFormOpen(true); 
-            }}
+            onClick={openAddForm}
             className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2 text-sm"
           >
             <Plus className="w-4 h-4" />
@@ -624,11 +636,7 @@ export default function ContractCustomersPage() {
                 {customerSearch ? "No customers match your search criteria." : "You haven't added any contract customers yet."}
               </p>
               <button 
-                onClick={() => { 
-                  setFormData(DEFAULT_FORM); 
-                  setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0 }]);
-                  setIsFormOpen(true); 
-                }}
+                onClick={openAddForm}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2"
               >
                 <UserPlus className="w-5 h-5" />
@@ -838,11 +846,7 @@ export default function ContractCustomersPage() {
                   : "Start by creating contract customers and configuring their agreed route rates or uploading an Excel sheet."}
               </p>
               <button
-                onClick={() => {
-                  setFormData(DEFAULT_FORM);
-                  setRatesList([{ source: "", destination: "", vehicleType: "20 Ft Container", rate: 0 }]);
-                  setIsFormOpen(true);
-                }}
+                onClick={openAddForm}
                 className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold shadow-sm hover:bg-blue-700"
               >
                 <Plus className="w-4 h-4" /> Add Rates
@@ -955,12 +959,12 @@ export default function ContractCustomersPage() {
 
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-[11.5px] font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Customer Code</label>
+                          <label className="block text-[11.5px] font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Customer Code (Auto if blank)</label>
                           <input 
                             value={formData.code} 
-                            onChange={e => setFormData({...formData, code: e.target.value})} 
-                            className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono" 
-                            placeholder="e.g. CUST-001" 
+                            onChange={e => setFormData({...formData, code: e.target.value.toUpperCase()})} 
+                            className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all shadow-sm font-mono uppercase" 
+                            placeholder="Auto (e.g. CUST-0001)" 
                           />
                         </div>
                         <div>

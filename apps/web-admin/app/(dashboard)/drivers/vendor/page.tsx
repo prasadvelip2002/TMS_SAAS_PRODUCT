@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { fetchApi } from "@/lib/api";
 import { ProtoTable, Td } from "@/components/PrototypeUI";
-import { Search, Grid, List, Plus, Users, User, X, Activity, Smartphone, Radio } from "lucide-react";
+import { Search, Grid, List, Plus, Users, User, X, Activity, Smartphone, Radio, AlertTriangle, CheckCircle2, MessageCircle, RefreshCw, ShieldAlert } from "lucide-react";
+
+function getLicenseCompliance(licenseExpiry?: string) {
+  if (!licenseExpiry) return { status: "untracked" as const, days: null as number | null };
+  const days = Math.ceil((new Date(licenseExpiry).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (days < 0) return { status: "expired" as const, days };
+  if (days <= 30) return { status: "expiring" as const, days };
+  return { status: "valid" as const, days };
+}
 
 interface Driver {
   id: number;
@@ -49,28 +57,51 @@ export default function VendorFleetDriversPage() {
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'ON_TRIP' | 'DL_ALERT'>('ALL');
 
-  const filteredDrivers = drivers.filter(d => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (
-      d.name?.toLowerCase().includes(q) ||
-      d.phone?.toLowerCase().includes(q) ||
-      d.licenseNumber?.toLowerCase().includes(q) ||
-      d.aadhaar?.toLowerCase().includes(q) ||
-      d.currentStatus?.toLowerCase().includes(q) ||
-      d.vendor?.name?.toLowerCase().includes(q)
-    );
-  });
+  const metrics = useMemo(() => {
+    let available = 0;
+    let onTrip = 0;
+    let dlAlert = 0;
+    drivers.forEach(d => {
+      if (d.currentStatus === 'Available') available++;
+      if (d.currentStatus === 'On Trip') onTrip++;
+      const comp = getLicenseCompliance(d.licenseExpiry);
+      if (comp.status === 'expired' || comp.status === 'expiring') dlAlert++;
+    });
+    return { total: drivers.length, available, onTrip, dlAlert };
+  }, [drivers]);
+
+  const filteredDrivers = useMemo(() => {
+    return drivers.filter(d => {
+      if (statusFilter === 'AVAILABLE' && d.currentStatus !== 'Available') return false;
+      if (statusFilter === 'ON_TRIP' && d.currentStatus !== 'On Trip') return false;
+      if (statusFilter === 'DL_ALERT') {
+        const comp = getLicenseCompliance(d.licenseExpiry);
+        if (comp.status !== 'expired' && comp.status !== 'expiring') return false;
+      }
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        d.name?.toLowerCase().includes(q) ||
+        d.phone?.toLowerCase().includes(q) ||
+        d.licenseNumber?.toLowerCase().includes(q) ||
+        d.aadhaar?.toLowerCase().includes(q) ||
+        d.currentStatus?.toLowerCase().includes(q) ||
+        d.vendor?.name?.toLowerCase().includes(q)
+      );
+    });
+  }, [drivers, statusFilter, searchQuery]);
 
   const loadDrivers = async () => {
+    setIsLoading(true);
     try {
       const [drData, venData] = await Promise.all([
         fetchApi("/Drivers?isOwnFleet=false"),
         fetchApi("/Vendors")
       ]);
-      setDrivers(drData);
-      setVendors(venData);
+      setDrivers(Array.isArray(drData) ? drData : []);
+      setVendors(Array.isArray(venData) ? venData : []);
     } catch (error) {
       console.error("Failed to fetch drivers:", error);
     } finally {
@@ -161,13 +192,84 @@ export default function VendorFleetDriversPage() {
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Market & Vendor Drivers</h1>
           <p className="text-slate-500 text-sm mt-0.5">Manage third-party vendor drivers, mobile numbers & GPS / SIM tracking mode</p>
         </div>
-        <button 
-          onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2 text-sm shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Add Vendor Driver
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            onClick={loadDrivers}
+            title="Refresh Drivers"
+            className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors shadow-xs"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+          <button 
+            onClick={() => { setFormData(DEFAULT_FORM); setIsFormOpen(true); }}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.25)] transition-all flex items-center gap-2 text-sm shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Add Vendor Driver
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Vendor Drivers</span>
+            <Users className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-2xl font-black text-slate-900">{metrics.total}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">3rd party carrier drivers</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Available Now</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-2xl font-black text-emerald-600">{metrics.available}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Ready for dispatch</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">On Active Trip</span>
+            <Smartphone className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="text-2xl font-black text-indigo-600">{metrics.onTrip}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Dispatched on route</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-slate-400 mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider">DL Compliance Alerts</span>
+            <ShieldAlert className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="text-2xl font-black text-rose-600">{metrics.dlAlert}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Expired or expiring ≤ 30d</div>
+        </div>
+      </div>
+
+      {/* Filter Chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        {[
+          { key: 'ALL', label: `All Drivers (${metrics.total})` },
+          { key: 'AVAILABLE', label: `Available (${metrics.available})` },
+          { key: 'ON_TRIP', label: `On Trip (${metrics.onTrip})` },
+          { key: 'DL_ALERT', label: `Expiring / Expired DL (${metrics.dlAlert})` },
+        ].map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setStatusFilter(tab.key as any)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              statusFilter === tab.key
+                ? tab.key === 'DL_ALERT'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-slate-900 text-white shadow-xs'
+                : tab.key === 'DL_ALERT' && metrics.dlAlert > 0
+                  ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Filter & View Mode Controls */}
@@ -239,7 +341,9 @@ export default function VendorFleetDriversPage() {
       ) : viewMode === 'list' ? (
         <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/50 overflow-hidden">
           <ProtoTable headers={["DRIVER NAME", "PHONE", "TRACKING MODE", "LICENSE", "EXPIRY", "STATUS", "ACTIONS"]}>
-            {filteredDrivers.map((d) => (
+            {filteredDrivers.map((d) => {
+              const dlComp = getLicenseCompliance(d.licenseExpiry);
+              return (
               <tr key={d.id} className="hover:bg-slate-50 transition-colors cursor-pointer group" onClick={() => handleEdit(d)}>
                 <Td className="font-medium text-ink">
                   <div>
@@ -260,19 +364,48 @@ export default function VendorFleetDriversPage() {
                 </Td>
                 <Td className="font-mono text-[12px]">{d.licenseNumber}</Td>
                 <Td className="text-[12px]">
-                  {d.licenseExpiry ? new Date(d.licenseExpiry).toLocaleDateString() : "—"}
+                  {d.licenseExpiry ? (
+                    <div className="flex flex-col gap-0.5">
+                      <span>{new Date(d.licenseExpiry).toLocaleDateString()}</span>
+                      {dlComp.status === 'expired' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200 w-max">
+                          <AlertTriangle className="w-2.5 h-2.5" /> Expired
+                        </span>
+                      )}
+                      {dlComp.status === 'expiring' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200 w-max">
+                          Expiring in {dlComp.days}d
+                        </span>
+                      )}
+                    </div>
+                  ) : "—"}
                 </Td>
                 <Td>{getStatusBadge(d.currentStatus)}</Td>
                 <Td>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDelete(d.id); }}
-                    className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    Delete
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {d.phone && (
+                      <a
+                        href={`https://wa.me/91${d.phone.replace(/\D/g, '').slice(-10)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Message Driver on WhatsApp"
+                        className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg border border-transparent hover:border-emerald-200 transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); handleDelete(d.id); }}
+                      className="text-muted-text hover:text-red-500 text-[12px] font-medium opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </Td>
               </tr>
-            ))}
+              );
+            })}
           </ProtoTable>
         </div>
       ) : (

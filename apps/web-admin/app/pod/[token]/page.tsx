@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import { fetchApi, getApiBaseUrl } from "@/lib/api";
-import { Loader2, Camera, UploadCloud, CheckCircle, AlertTriangle, Truck } from "lucide-react";
+import { Loader2, Camera, UploadCloud, CheckCircle, AlertTriangle, Truck, FileText } from "lucide-react";
 
 export default function DriverPODUpload() {
   const params = useParams();
@@ -146,14 +146,22 @@ export default function DriverPODUpload() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          {previewUrl ? (
+          {selectedFile ? (
             <div className="relative">
-              <img src={previewUrl} alt="POD Preview" className="w-full h-64 object-cover" />
+              {selectedFile.type === "application/pdf" ? (
+                <div className="h-56 bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
+                  <FileText className="w-12 h-12 text-blue-600 mb-2" />
+                  <p className="text-sm font-bold text-slate-800 truncate max-w-full">{selectedFile.name}</p>
+                  <p className="text-xs text-slate-500 mt-1">{(selectedFile.size / 1024).toFixed(1)} KB &bull; PDF Document Ready</p>
+                </div>
+              ) : (
+                previewUrl && <img src={previewUrl} alt="POD Preview" className="w-full h-64 object-cover" />
+              )}
               <button 
                 onClick={() => { setSelectedFile(null); setPreviewUrl(null); }}
                 className="absolute top-3 right-3 bg-white/90 backdrop-blur text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm"
               >
-                Retake Photo
+                Change File
               </button>
             </div>
           ) : (
@@ -164,21 +172,20 @@ export default function DriverPODUpload() {
               <div className="w-16 h-16 bg-blue-100 text-blue-500 rounded-full flex items-center justify-center mb-4">
                 <Camera className="w-7 h-7" />
               </div>
-              <span className="font-bold text-slate-700 mb-1">Tap to Open Camera</span>
-              <span className="text-xs text-slate-500 text-center px-6">Take a clear picture of the signed and stamped Lorry Receipt</span>
+              <span className="font-bold text-slate-700 mb-1">Tap to Upload Photo or PDF</span>
+              <span className="text-xs text-slate-500 text-center px-6">Take a clear photo or select a scanned PDF of the signed &amp; stamped Lorry Receipt</span>
             </div>
           )}
           
           <input 
             type="file" 
-            accept="image/*" 
-            capture="environment" 
+            accept="image/*,.pdf,application/pdf"
             className="hidden" 
             ref={fileInputRef}
             onChange={handleFileChange}
           />
 
-          {previewUrl && (
+          {selectedFile && (
             <div className="p-4 bg-slate-50 border-t border-slate-100">
               <button 
                 onClick={handleUpload}

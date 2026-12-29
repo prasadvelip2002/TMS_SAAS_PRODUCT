@@ -150,7 +150,7 @@ export default function AdditionalChargesPage() {
 
   // Metrics
   const totalAmount = charges.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
-  const pendingCharges = charges.filter(c => c.status === "Pending" || !c.status);
+  const pendingCharges = charges.filter(c => c.status === "Pending" || c.status === "PendingApproval" || !c.status);
   const approvedCharges = charges.filter(c => c.status === "Approved");
   const approvedAmount = approvedCharges.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
   const billableAmount = charges.filter(c => c.billableToCustomer && (c.status === "Approved" || !c.status)).reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
@@ -214,7 +214,7 @@ export default function AdditionalChargesPage() {
 
       const matchesStatus = 
         statusFilter === "All" || statusFilter === "WithCharges" || statusFilter === "NoCharges" ? true :
-        statusFilter === "Pending" ? (c.status === "Pending" || !c.status) :
+        statusFilter === "Pending" ? (c.status === "Pending" || c.status === "PendingApproval" || !c.status) :
         c.status === statusFilter;
 
       const matchesType = typeFilter === "All" ? true : c.chargeType === typeFilter;

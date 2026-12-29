@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Building2, Users, Plus, LayoutDashboard, DollarSign, Activity, Search, X } from "lucide-react";
-import { getApiBaseUrl } from "@/lib/api";
+import { Building2, Users, Plus, LayoutDashboard, Activity, Search, X, RefreshCw, ShieldAlert } from "lucide-react";
+import { fetchApi } from "@/lib/api";
 
 export default function SaaSAdminPage() {
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredTenants = tenants.filter((t) => {
@@ -33,23 +35,18 @@ export default function SaaSAdminPage() {
     fetchTenants();
   }, []);
 
-  const fetchTenants = async () => {
+  const fetchTenants = async (manual = false) => {
+    if (manual) setIsRefreshing(true);
+    setAccessError(null);
     try {
-      const userStr = localStorage.getItem("user");
-      const token = userStr ? JSON.parse(userStr).token : "";
-      
-      const apiUrl = getApiBaseUrl();
-      const res = await fetch(`${apiUrl}/Tenants`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setTenants(data);
-      }
-    } catch (e) {
+      const data = await fetchApi("/Tenants");
+      setTenants(Array.isArray(data) ? data : []);
+    } catch (e: any) {
       console.error(e);
+      setAccessError(e?.message || "Platform Admin privileges are required to view tenant provisioning.");
     } finally {
       setLoading(false);
+      setIsRefreshing(false);
     }
   };
 
@@ -57,27 +54,16 @@ export default function SaaSAdminPage() {
     e.preventDefault();
     setCreating(true);
     try {
-      const userStr = localStorage.getItem("user");
-      const token = userStr ? JSON.parse(userStr).token : "";
-      
-      const apiUrl = getApiBaseUrl();
-      const res = await fetch(`${apiUrl}/Tenants`, {
+      await fetchApi("/Tenants", {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}` 
-        },
         body: JSON.stringify(newTenant)
       });
-      if (res.ok) {
-        setShowModal(false);
-        setNewTenant({ TenantName: "", CompanyName: "", AdminEmail: "", AdminPassword: "" });
-        fetchTenants();
-      } else {
-        alert("Failed to create tenant");
-      }
-    } catch (e) {
+      setShowModal(false);
+      setNewTenant({ TenantName: "", CompanyName: "", AdminEmail: "", AdminPassword: "" });
+      fetchTenants(true);
+    } catch (e: any) {
       console.error(e);
+      alert(e?.message || "Failed to create tenant");
     } finally {
       setCreating(false);
     }
@@ -87,21 +73,45 @@ export default function SaaSAdminPage() {
     return <div className="p-8 flex justify-center"><Activity className="animate-spin text-blue-600 w-8 h-8" /></div>;
   }
 
+  const totalCompanies = tenants.reduce((acc, t) => acc + (t.companyCount || 0), 0);
+  const totalUsers = tenants.reduce((acc, t) => acc + (t.userCount || 0), 0);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-800">SaaS Administration</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">Manage platform tenants, billing, and global settings.</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">Manage platform tenants, companies, and isolated workspaces.</p>
         </div>
-        <button 
-          onClick={() => setShowModal(true)}
-          className="w-full sm:w-auto justify-center bg-blue-700 hover:bg-blue-800 text-white px-4 sm:px-5 py-2.5 rounded-xl font-medium flex items-center gap-2 transition-colors shadow-lg shadow-blue-600/20 text-xs sm:text-sm"
-        >
-          <Plus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-          <span>Provision New Tenant</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            onClick={() => fetchTenants(true)}
+            disabled={isRefreshing}
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 text-xs sm:text-sm transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+          <button 
+            onClick={() => setShowModal(true)}
+            disabled={!!accessError}
+            className="flex-1 sm:flex-initial justify-center bg-blue-700 hover:bg-blue-800 text-white px-4 sm:px-5 py-2.5 rounded-xl font-medium flex items-center gap-2 transition-colors shadow-lg shadow-blue-600/20 text-xs sm:text-sm disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+            <span>Provision New Tenant</span>
+          </button>
+        </div>
       </div>
+
+      {accessError && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-amber-900">
+          <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-sm font-bold">Platform Admin Access Required</h3>
+            <p className="text-xs text-amber-800 mt-0.5">{accessError}</p>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
@@ -118,11 +128,11 @@ export default function SaaSAdminPage() {
         <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
           <div className="flex items-center gap-3 sm:gap-4">
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
-              <DollarSign className="w-5 h-5 sm:w-6 sm:h-6" />
+              <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <p className="text-xs sm:text-sm font-medium text-slate-500">Monthly Recurring Revenue</p>
-              <h3 className="text-xl sm:text-2xl font-bold text-slate-800">$12,450 <span className="text-xs sm:text-sm text-emerald-500 font-medium">^ 12%</span></h3>
+              <p className="text-xs sm:text-sm font-medium text-slate-500">Total Companies</p>
+              <h3 className="text-xl sm:text-2xl font-bold text-slate-800">{totalCompanies}</h3>
             </div>
           </div>
         </div>
@@ -133,7 +143,7 @@ export default function SaaSAdminPage() {
             </div>
             <div>
               <p className="text-xs sm:text-sm font-medium text-slate-500">Total Platform Users</p>
-              <h3 className="text-xl sm:text-2xl font-bold text-slate-800">{tenants.reduce((acc, t) => acc + (t.userCount || 0), 0)}</h3>
+              <h3 className="text-xl sm:text-2xl font-bold text-slate-800">{totalUsers}</h3>
             </div>
           </div>
         </div>

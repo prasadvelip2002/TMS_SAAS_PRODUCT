@@ -35,6 +35,9 @@ namespace api_backend.Controllers
                 .AsNoTracking()
                 .Include(t => t.Indent)
                     .ThenInclude(i => i.Customer)
+                .Include(t => t.Indent)
+                    .ThenInclude(i => i.Branch)
+                .Include(t => t.Branch)
                 .Include(t => t.Vendor)
                 .Include(t => t.Vehicle)
                 .Include(t => t.AdditionalCharges)
@@ -180,6 +183,17 @@ namespace api_backend.Controllers
                     }
                 }
 
+                // Add Breakdown transshipment / crane charges if recorded
+                if (t.TransshipmentCharges.HasValue && t.TransshipmentCharges.Value > 0)
+                {
+                    breakdown.Add(new ExtraExpenseItem {
+                        Title = "Breakdown Transshipment / Crane",
+                        Amount = t.TransshipmentCharges.Value,
+                        Source = "Breakdown Rescue Log",
+                        Description = t.BreakdownLocation ?? "En-route rescue shifting cost"
+                    });
+                }
+
                 decimal extraCharges = breakdown.Sum(b => b.Amount);
                 decimal supplierRate = 0m;
                 decimal fuelAdvance = t.FuelAdvance ?? 0m;
@@ -191,7 +205,7 @@ namespace api_backend.Controllers
                 if (isOwnFleet)
                 {
                     supplierRate = 0m;
-                    totalCost = extraCharges;
+                    totalCost = extraCharges + fuelAdvance + tollCharges;
                     margin = customerRate - totalCost;
                 }
                 else
@@ -206,8 +220,12 @@ namespace api_backend.Controllers
 
                 return new
                 {
+                    Id = t.Id,
                     TripId = "TRP-" + (1000 + t.Id),
                     Date = t.CreatedAt,
+                    BranchId = t.BranchId ?? t.Indent?.BranchId,
+                    BranchName = t.Branch?.Name ?? t.Indent?.Branch?.Name ?? "Head Office",
+                    CustomerId = t.Indent?.CustomerId,
                     CustomerName = t.Indent != null && t.Indent.Customer != null ? t.Indent.Customer.Name : "N/A",
                     Source = t.Indent != null ? t.Indent.Source : "N/A",
                     WarehouseLocation = t.Indent != null ? t.Indent.WarehouseLocation : null,
@@ -222,6 +240,9 @@ namespace api_backend.Controllers
                     IsBilled = t.InvoiceId != null,
                     IsVendorSettled = t.IsVendorSettled,
                     IsOwnFleet = isOwnFleet,
+                    IsBreakdown = t.IsBreakdown || !string.IsNullOrEmpty(t.PreviousVehicleNumber),
+                    PreviousVehicleNumber = t.PreviousVehicleNumber,
+                    EwayBillNumber = t.EwayBillNumber,
                     PricingModel = pricingModel,
                     CustomerRate = customerRate,
                     SupplierRate = supplierRate,

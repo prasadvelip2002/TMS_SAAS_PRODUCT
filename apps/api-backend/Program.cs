@@ -53,9 +53,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString));
 
 // Configure JWT Authentication
-var jwtKey = Environment.GetEnvironmentVariable("JWT_KEY")
-    ?? builder.Configuration["Jwt:Key"]
-    ?? "SuperSecretKeyForTransportManagementSystem!123";
+var jwtKey = SecurityHelper.GetJwtSigningKey(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -85,11 +83,26 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<DotmoveLocationProvider>();
 builder.Services.AddScoped<MobileGpsLocationProvider>();
 builder.Services.AddScoped<ILocationService, LocationService>();
+builder.Services.AddScoped<IRazorpayService, RazorpayService>();
 
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll",
-        builder => builder.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+    var allowedOriginsRaw = Environment.GetEnvironmentVariable("ALLOWED_ORIGINS")
+        ?? builder.Configuration["AppSettings:AllowedOrigins"];
+
+    options.AddPolicy("AllowAll", policy =>
+    {
+        if (!string.IsNullOrWhiteSpace(allowedOriginsRaw))
+        {
+            var origins = allowedOriginsRaw
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            policy.WithOrigins(origins).AllowAnyMethod().AllowAnyHeader();
+        }
+        else
+        {
+            policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+        }
+    });
 });
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -212,6 +225,35 @@ using (var scope = app.Services.CreateScope())
             );
             CREATE INDEX IF NOT EXISTS ""IX_VehicleCurrentLocations_VehicleId"" ON ""VehicleCurrentLocations"" (""VehicleId"");
 
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""RazorpayOrderId"" text;
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""RazorpayPaymentId"" text;
+            ALTER TABLE ""Subscriptions"" ADD COLUMN IF NOT EXISTS ""PaidAmount"" numeric(18,2);
+
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaymentMethod"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaymentReference"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""PaidAt"" timestamp with time zone;
+
+            CREATE TABLE IF NOT EXISTS ""RazorpayTransactions"" (
+                ""Id"" SERIAL PRIMARY KEY,
+                ""Purpose"" text NOT NULL,
+                ""ReferenceId"" integer NOT NULL,
+                ""RazorpayOrderId"" text NOT NULL,
+                ""RazorpayPaymentId"" text,
+                ""RazorpaySignature"" text,
+                ""AmountPaise"" bigint NOT NULL,
+                ""Currency"" text NOT NULL DEFAULT 'INR',
+                ""Receipt"" text,
+                ""VerifiedAt"" timestamp with time zone,
+                ""Status"" text NOT NULL DEFAULT 'Created',
+                ""TenantId"" integer NOT NULL DEFAULT 1,
+                ""CompanyId"" integer NOT NULL DEFAULT 1,
+                ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT NOW(),
+                ""UpdatedAt"" timestamp with time zone,
+                ""CreatedBy"" integer,
+                ""UpdatedBy"" integer
+            );
+            CREATE INDEX IF NOT EXISTS ""IX_RazorpayTransactions_OrderId"" ON ""RazorpayTransactions"" (""RazorpayOrderId"");
+
             -- Clean up duplicate rows in VehicleCurrentLocations keeping only the latest location per vehicle
             DELETE FROM ""VehicleCurrentLocations""
             WHERE ""Id"" NOT IN (
@@ -227,6 +269,32 @@ using (var scope = app.Services.CreateScope())
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""Phone"" text;
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""GstNumber"" text;
             ALTER TABLE ""Branches"" ADD COLUMN IF NOT EXISTS ""IsHeadOffice"" boolean DEFAULT false;
+
+            -- E-Way Bill & GST E-Invoice Compliance Schema
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillGeneratedAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillValidUntil"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillConsignmentValue"" numeric;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillDocumentNo"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillIrn"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillDistanceKm"" integer;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPartBStatus"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPartBUpdatedAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillVehicleHistoryJson"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""EwayBillPdfUrl"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""IsBreakdown"" boolean DEFAULT false;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownLocation"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownReason"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownAt"" timestamp with time zone;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""BreakdownOdometerKm"" numeric;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""PreviousVehicleNumber"" text;
+            ALTER TABLE ""Trips"" ADD COLUMN IF NOT EXISTS ""TransshipmentCharges"" numeric;
+
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""IrnNumber"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckNumber"" text;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""AckDate"" timestamp with time zone;
+            ALTER TABLE ""Invoices"" ADD COLUMN IF NOT EXISTS ""EInvoiceStatus"" text;
+            ALTER TABLE ""Notifications"" ADD COLUMN IF NOT EXISTS ""Type"" text;
+            ALTER TABLE ""Notifications"" ADD COLUMN IF NOT EXISTS ""EntityId"" integer;
         ");
         db.Database.ExecuteSqlRaw(@"
             UPDATE ""Trips"" t
@@ -296,8 +364,11 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline.
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment() || string.Equals(Environment.GetEnvironmentVariable("ENABLE_SWAGGER"), "true", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 if (app.Environment.IsDevelopment())
 {

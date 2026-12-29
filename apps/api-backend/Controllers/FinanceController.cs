@@ -8,7 +8,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 
+using api_backend.Services;
 using api_backend.Services.Interfaces;
 
 namespace api_backend.Controllers
@@ -65,7 +68,17 @@ namespace api_backend.Controllers
             if (trip == null) return NotFound("Trip not found");
 
             trip.IsVendorSettled = true;
+            trip.BalanceAmount = 0;
             _context.Entry(trip).State = EntityState.Modified;
+
+            var utrDisplay = (request.UTRNumber ?? string.Empty).Trim();
+            if (request.TdsAmount.HasValue && request.TdsAmount.Value > 0)
+            {
+                var tdsPctLabel = request.TdsPercent.HasValue ? $"{request.TdsPercent.Value}%" : "TDS";
+                utrDisplay = string.IsNullOrEmpty(utrDisplay)
+                    ? $"TDS {tdsPctLabel}: ₹{request.TdsAmount.Value:0.##}"
+                    : $"{utrDisplay} (TDS {tdsPctLabel}: ₹{request.TdsAmount.Value:0.##})";
+            }
 
             var payment = new Payment
             {
@@ -73,14 +86,14 @@ namespace api_backend.Controllers
                 Amount = request.Amount,
                 Type = "Final",
                 BeneficiaryType = "Vendor",
-                UTRNumber = request.UTRNumber,
+                UTRNumber = utrDisplay,
                 Status = "Completed"
             };
 
             _context.Payments.Add(payment);
             await _context.SaveChangesAsync();
 
-            return Ok(new { message = "Vendor settled successfully" });
+            return Ok(new { message = "Vendor settled successfully", payment });
         }
 
         // GET: api/Finance/unbilled-trips/{customerId}
@@ -97,7 +110,7 @@ namespace api_backend.Controllers
                 .Include(t => t.Indent)
                 .Include(t => t.Vehicle)
                 .Include(t => t.AdditionalCharges)
-                .Where(t => t.Status == "Closed" && t.InvoiceId == null && t.Indent.CustomerId == customerId)
+                .Where(t => t.Status == "Closed" && t.InvoiceId == null && t.Indent.CustomerId == customerId && t.LegType != "BreakdownLeg1")
                 .AsQueryable();
 
             if (!isGlobalAdmin && userBranchId.HasValue)
@@ -337,6 +350,34 @@ namespace api_backend.Controllers
             return Ok(invoice);
         }
 
+        // GET: api/Finance/invoices/{id}/download-pdf
+        [HttpGet("invoices/{id}/download-pdf")]
+        public async Task<IActionResult> DownloadInvoicePdf(int id)
+        {
+            var invoice = await _context.Invoices
+                .Include(i => i.Customer)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.Indent)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.Vehicle)
+                .Include(i => i.Trips)
+                    .ThenInclude(t => t.AdditionalCharges)
+                .FirstOrDefaultAsync(i => i.Id == id);
+
+            if (invoice == null) return NotFound();
+
+            var company = await _context.Companies.FirstOrDefaultAsync(c => c.Id == invoice.CompanyId)
+                ?? await _context.Companies.FirstOrDefaultAsync();
+
+            var pdfBytes = InvoicePdfGenerator.Generate(
+                invoice,
+                invoice.Customer,
+                company,
+                invoice.Trips?.ToList());
+
+            return File(pdfBytes, "application/pdf", $"{invoice.InvoiceNumber}.pdf");
+        }
+
         // POST: api/Finance/invoices/{id}/pay
         [HttpPost("invoices/{id}/pay")]
         public async Task<IActionResult> MarkInvoiceAsPaid(int id)
@@ -345,17 +386,65 @@ namespace api_backend.Controllers
             if (invoice == null) return NotFound("Invoice not found");
 
             invoice.Status = "Paid";
+            invoice.PaymentMethod ??= "Manual";
+            invoice.PaidAt ??= DateTime.UtcNow;
             _context.Entry(invoice).State = EntityState.Modified;
             await _context.SaveChangesAsync();
 
             return Ok(new { message = "Invoice marked as paid" });
         }
+
+        // POST: api/Finance/invoices/{id}/einvoice
+        [HttpPost("invoices/{id}/einvoice")]
+        public async Task<IActionResult> GenerateOrSaveEInvoice(int id, [FromBody] SaveEInvoiceRequest? request)
+        {
+            var invoice = await _context.Invoices
+                .Include(i => i.Customer)
+                .FirstOrDefaultAsync(i => i.Id == id);
+            if (invoice == null) return NotFound(new { message = "Invoice not found" });
+
+            string irn = !string.IsNullOrWhiteSpace(request?.IrnNumber)
+                ? request.IrnNumber.Trim().ToLowerInvariant()
+                : ComputeDeterministicIrn(invoice);
+
+            string ackNo = !string.IsNullOrWhiteSpace(request?.AckNumber)
+                ? request.AckNumber.Trim()
+                : $"{DateTime.UtcNow:yyyyMMdd}{(1000000 + (invoice.Id % 8999999)):D7}";
+
+            invoice.IrnNumber = irn;
+            invoice.AckNumber = ackNo;
+            invoice.AckDate = request?.AckDate ?? DateTime.UtcNow;
+            invoice.EInvoiceStatus = "Generated";
+
+            _context.Entry(invoice).State = EntityState.Modified;
+            await _context.SaveChangesAsync();
+
+            return Ok(invoice);
+        }
+
+        private static string ComputeDeterministicIrn(Invoice invoice)
+        {
+            var seed = $"27AADCH1234D1Z5|{invoice.InvoiceNumber}|{invoice.InvoiceDate:yyyy-MM-dd}|{invoice.GrandTotal:0.00}|{invoice.Id}";
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+    }
+
+    public class SaveEInvoiceRequest
+    {
+        public string? IrnNumber { get; set; }
+        public string? AckNumber { get; set; }
+        public DateTime? AckDate { get; set; }
     }
 
     public class SettlePaymentRequest
     {
         public decimal Amount { get; set; }
         public string? UTRNumber { get; set; }
+        public decimal? TdsAmount { get; set; }
+        public decimal? TdsPercent { get; set; }
+        public decimal? DeductionAmount { get; set; }
+        public string? Remarks { get; set; }
     }
 
     public class GenerateInvoiceRequest

@@ -1,0 +1,216 @@
+{
+  "info": {
+    "name": "LogiPulse TMS SaaS — Complete QA API Collection",
+    "_postman_id": "a7b8c9d0-1122-4455-8899-logipulse0001",
+    "description": "End-to-end Postman collection for LogiPulse Transport Management System (.NET 8 + PostgreSQL).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5063/api" },
+    { "key": "token", "value": "" },
+    { "key": "tripId", "value": "58" },
+    { "key": "invoiceId", "value": "14" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & RBAC",
+      "item": [
+        {
+          "name": "Login (Tenant Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('token', json.token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"prasadvelip2002@gmail.com\",\n  \"password\": \"12345678\"\n}" },
+            "url": "{{baseUrl}}/Auth/login"
+          }
+        },
+        {
+          "name": "Login (Negative - Wrong Password)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Status is 401', () => pm.response.to.have.status(401));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"prasadvelip2002@gmail.com\",\n  \"password\": \"wrong\"\n}" },
+            "url": "{{baseUrl}}/Auth/login"
+          }
+        },
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "2. Customers & Auto-Code",
+      "item": [
+        {
+          "name": "Get Next Customer Code",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Customers/next-code"
+          }
+        },
+        {
+          "name": "Create Spot Customer",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Infinity Logistics\",\n  \"code\": \"\",\n  \"gstin\": \"29AAACH1234D1Z5\",\n  \"pan\": \"AAACH1234D\",\n  \"phone\": \"9876543210\",\n  \"email\": \"accounts@infinity.in\",\n  \"paymentTerms\": \"Advance\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"customerType\": \"Spot\",\n  \"status\": \"Active\"\n}"
+            },
+            "url": "{{baseUrl}}/Customers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Trips, E-Way Bill & Breakdown Rescue",
+      "item": [
+        {
+          "name": "Get All Trips",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Trips"
+          }
+        },
+        {
+          "name": "Get E-Way Bill Compliance Monitor",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Trips/eway-bills"
+          }
+        },
+        {
+          "name": "Update E-Way Bill & Part-B",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ewayBillNumber\": \"181000249512\",\n  \"ewayBillConsignmentValue\": 250000,\n  \"ewayBillDocumentNo\": \"INV-99421\",\n  \"ewayBillDistanceKm\": 380,\n  \"ewayBillValidUntil\": \"2026-12-06T18:29:00Z\",\n  \"ewayBillPartBStatus\": \"Updated\"\n}"
+            },
+            "url": "{{baseUrl}}/Trips/{{tripId}}/eway-bill"
+          }
+        },
+        {
+          "name": "Extend E-Way Bill Validity",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"validUntil\": \"2026-12-07T18:29:00Z\",\n  \"reason\": \"Transit Delay / Highway Congestion\",\n  \"place\": \"Hosur Checkpost\",\n  \"remainingDistanceKm\": 140\n}"
+            },
+            "url": "{{baseUrl}}/Trips/{{tripId}}/eway-bill/extend"
+          }
+        },
+        {
+          "name": "Report Breakdown & Rescue Transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"SwapSameTrip\",\n  \"breakdownLocation\": \"Tumkur NH-48 Toll\",\n  \"breakdownReason\": \"Engine / Mechanical Failure\",\n  \"markOldVehicleMaintenance\": true,\n  \"rescueVehicleId\": 2,\n  \"rescueDriverId\": 6,\n  \"transshipmentCharges\": 3500\n}"
+            },
+            "url": "{{baseUrl}}/Trips/{{tripId}}/breakdown-transfer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. GPS Tracking, POD, Finance & Reports",
+      "item": [
+        {
+          "name": "Get Live Fleet Locations",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Locations/live"
+          }
+        },
+        {
+          "name": "Get Customer Invoices",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Finance/invoices"
+          }
+        },
+        {
+          "name": "Generate GST e-Invoice (IRN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/Finance/invoices/{{invoiceId}}/einvoice"
+          }
+        },
+        {
+          "name": "Download Tax Invoice PDF",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Finance/invoices/{{invoiceId}}/download-pdf"
+          }
+        },
+        {
+          "name": "Get Trip Profitability Report",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Reports/trips"
+          }
+        },
+        {
+          "name": "Get SaaS Plans & Current Subscription",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/Plans"
+          }
+        }
+      ]
+    }
+  ]
+}

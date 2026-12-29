@@ -21,9 +21,11 @@ import {
   Check,
   Search,
   Crosshair,
-  X
+  X,
+  Camera
 } from "lucide-react";
 import { fetchRoadRoute } from "@/lib/routing";
+import { getBackendOrigin } from "@/lib/api";
 
 export default function DriverTripMobilePage() {
   const params = useParams();
@@ -280,7 +282,7 @@ export default function DriverTripMobilePage() {
     setError(null);
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       const res = await fetch(`${getApiBase()}/Locations/driver/trip/${idToLoad}`, {
         signal: controller.signal
       });
@@ -841,6 +843,75 @@ export default function DriverTripMobilePage() {
               Cargo: <strong className="text-slate-200">{trip.material}</strong>
             </div>
           )}
+
+          {trip.previousVehicleNumber && (
+            <div className="bg-amber-950/60 border border-amber-700/70 rounded-xl p-3 text-[11px] text-amber-200 space-y-1">
+              <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                Rescue Cargo Transfer
+              </div>
+              <p className="leading-snug">
+                Pick up cargo from <strong className="font-mono text-white">{trip.previousVehicleNumber}</strong>
+                {trip.breakdownLocation ? ` near ${trip.breakdownLocation}` : ""}. E-Way Bill Part-B has been synced.
+              </p>
+            </div>
+          )}
+
+          {/* Road & GST Compliance Card (LR + E-Way Bill) */}
+          {(trip.lrNumber || trip.ewayBillNumber) && (
+            <div className="bg-slate-950/90 border border-blue-900/60 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
+                  Road &amp; GST Inspection Copy
+                </span>
+                {trip.ewayBillPartBStatus && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-950 text-blue-300 border border-blue-800">
+                    Part-B: {trip.ewayBillPartBStatus}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span className="text-slate-400 block">LR Number</span>
+                  <strong className="font-mono text-white">{trip.lrNumber || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">E-Way Bill No.</span>
+                  <strong className="font-mono text-emerald-300">{trip.ewayBillNumber || "—"}</strong>
+                </div>
+              </div>
+              {trip.ewayBillValidUntil && (
+                <div className="text-[10.5px] text-slate-300">
+                  Valid Until:{" "}
+                  <strong className={new Date(trip.ewayBillValidUntil).getTime() < Date.now() ? "text-rose-400" : "text-emerald-300"}>
+                    {new Date(trip.ewayBillValidUntil).toLocaleString("en-IN")}
+                  </strong>
+                </div>
+              )}
+              <div className="flex gap-2 pt-0.5">
+                {trip.ewayBillPdfUrl && (
+                  <a
+                    href={`${getBackendOrigin()}${trip.ewayBillPdfUrl}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> View EWB PDF
+                  </a>
+                )}
+                {trip.ewayBillNumber && (
+                  <a
+                    href={`/trips/${trip.tripId || resolvedTripId}/eway-bill`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1 border border-slate-700"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> EWB Slip
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* PRIMARY GPS ACTIVATION BUTTON (When not yet streaming) */}
@@ -1079,12 +1150,22 @@ export default function DriverTripMobilePage() {
         )}
 
         {trip.status === "Completed" && (
-          <div className="bg-emerald-950/40 border border-emerald-800/60 p-5 rounded-2xl text-center space-y-2">
+          <div className="bg-emerald-950/40 border border-emerald-800/60 p-5 rounded-2xl text-center space-y-3">
             <Check className="w-10 h-10 text-emerald-400 mx-auto" />
-            <h3 className="text-base font-black text-white">Trip Completed Successfully</h3>
-            <p className="text-xs text-emerald-300">
-              Thank you for driving safely! GPS broadcasting has ended.
-            </p>
+            <div>
+              <h3 className="text-base font-black text-white">Trip Completed Successfully</h3>
+              <p className="text-xs text-emerald-300 mt-0.5">
+                Thank you for driving safely! GPS broadcasting has ended.
+              </p>
+            </div>
+
+            <a
+              href={`/pod/${trip.podMagicLinkToken || trip.tripId || resolvedTripId}`}
+              className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-4 bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-600 hover:from-emerald-500 hover:to-green-500 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-950/60 transition active:scale-98"
+            >
+              <Camera className="w-4 h-4" />
+              <span>📸 Click / Upload Signed Delivery Receipt (POD)</span>
+            </a>
           </div>
         )}
 

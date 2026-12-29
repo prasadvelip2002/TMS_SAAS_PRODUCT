@@ -72,6 +72,53 @@ namespace api_backend.Services
             trip.FreightCharges = freightCharges;
             trip.BalanceAmount = freightCharges - request.AdvanceAmount; // balance is freight - advance
             trip.Status = "Assigned";
+
+            // Optional E-Way Bill fields captured during Trip Dispatch
+            if (!string.IsNullOrWhiteSpace(request.EwayBillNumber))
+            {
+                trip.EwayBillNumber = request.EwayBillNumber.Trim();
+            }
+            if (request.EwayBillGeneratedAt.HasValue)
+            {
+                trip.EwayBillGeneratedAt = DateTime.SpecifyKind(request.EwayBillGeneratedAt.Value, DateTimeKind.Utc);
+            }
+            if (request.EwayBillValidUntil.HasValue)
+            {
+                trip.EwayBillValidUntil = DateTime.SpecifyKind(request.EwayBillValidUntil.Value, DateTimeKind.Utc);
+            }
+            if (request.EwayBillConsignmentValue.HasValue)
+            {
+                trip.EwayBillConsignmentValue = request.EwayBillConsignmentValue.Value;
+            }
+            if (!string.IsNullOrWhiteSpace(request.EwayBillDocumentNo))
+            {
+                trip.EwayBillDocumentNo = request.EwayBillDocumentNo.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(request.EwayBillIrn))
+            {
+                trip.EwayBillIrn = request.EwayBillIrn.Trim();
+            }
+            if (request.EwayBillDistanceKm.HasValue)
+            {
+                trip.EwayBillDistanceKm = request.EwayBillDistanceKm.Value;
+            }
+            if (!string.IsNullOrWhiteSpace(trip.EwayBillNumber) && request.VehicleId > 0)
+            {
+                var assignedVehicle = await _context.Vehicles.FindAsync(request.VehicleId);
+                trip.EwayBillPartBStatus = "Updated";
+                trip.EwayBillPartBUpdatedAt = DateTime.UtcNow;
+                trip.EwayBillVehicleHistoryJson = System.Text.Json.JsonSerializer.Serialize(new[]
+                {
+                    new
+                    {
+                        action = "Part-B Assigned",
+                        vehicleNumber = assignedVehicle?.VehicleNumber ?? $"VEH-{request.VehicleId}",
+                        updatedAt = DateTime.UtcNow,
+                        reason = "Initial Trip Dispatch",
+                        place = indent.Source
+                    }
+                });
+            }
             
             // Automatically determine LegType based on WarehouseLocation and ServiceScope
             if (string.IsNullOrEmpty(trip.LegType) || trip.LegType == "Direct")
